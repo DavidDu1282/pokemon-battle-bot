@@ -1,0 +1,15 @@
+{
+  "name": "js_helper",
+  "version": "1.0.0",
+  "main": "calculate_damage.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@smogon/calc": "^0.10.0"
+  }
+}

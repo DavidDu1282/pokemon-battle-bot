@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pokemon_ai"
+version = "0.1.0"
+# Add other metadata if desired
+requires-python = ">=3.8" # Or your minimum version
+
+[tool.setuptools.packages.find]
+where = ["."] # Or ["src"] if you use a src layout
+include = ["pokemon_ai*"]
+# exclude = ["tests*"] # Optional: exclude tests from installed package
+
+[tool.setuptools.package-data]
+# Include any non-python files needed by your package if necessary
+# "pokemon_ai" = ["*.json", "data/*"]

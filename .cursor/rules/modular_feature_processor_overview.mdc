@@ -1,0 +1,26 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+# Modular Feature Processor Overview
+
+The main processor for handling various game entities (Pokemon, Side Conditions, Field/Weather, Request Data) is the `[ModularFeatureProcessor](mdc:pokemon_ai/processors/modular_feature_processor.py)`.
+
+## Key Characteristics:
+
+- **Generic Design:** It's a versatile processor that can be configured to handle different types of input features.
+- **Internal Sub-Processors:** It internally uses:
+    - `[CategoricalProcessor](mdc:pokemon_ai/processors/categorical_processor.py)` for handling categorical data (e.g., species IDs, item IDs, type IDs) which are turned into embeddings.
+    - `[NumericalProcessor](mdc:pokemon_ai/processors/numerical_processor.py)` for handling numerical data (e.g., HP fractions, stat boosts, presence flags for effects).
+- **Configuration-Driven:** The behavior of `ModularFeatureProcessor` for a specific entity is determined by the configuration passed during its instantiation. This includes:
+    - `entity_name`: A string to identify the specific instance (e.g., "PlayerActivePokemon").
+    - `categorical_configs`: A list of `CategoricalFeatureConfig` dicts, detailing each categorical feature's key, vocabulary size (`num_embeddings`), `embedding_dim`, and `padding_idx`.
+    - `d_model_categorical`: The target output dimension for the internal `CategoricalProcessor`.
+    - `numerical_keys`: A list of strings, where each string is a key to retrieve a numerical tensor from the input feature dictionary.
+    - `d_model_numerical`: The target output dimension for the internal `NumericalProcessor`.
+- **Base Class:** It inherits from `[BaseProcessor](mdc:pokemon_ai/processors/base_processor.py)` which provides the final projection layer to `d_model` and layer normalization.
+
+## Usage:
+
+To process features for a specific game entity (like a Pokémon or field state), an instance of `ModularFeatureProcessor` is created with the appropriate configurations. The primary source for these configurations (feature keys, embedding dimensions, etc.) is `[config.py](mdc:pokemon_ai/config.py)`.
