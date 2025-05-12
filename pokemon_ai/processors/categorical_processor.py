@@ -99,18 +99,18 @@ class CategoricalProcessor(BaseProcessor):
         for config_item in self.feature_configs:
             key = config_item['feature_key']
 
-            # ---- START DETAILED DEBUG for move<N>_id ----
-            if key.startswith("move") and "_id" in key: # Focus on move_N_id keys
-                print(f"DEBUG CategoricalProcessor: Checking for key '{key}'. Features dict keys: {list(features.keys())}")
-                if key not in features:
-                    print(f"DEBUG CategoricalProcessor: Key '{key}' is MISSING from input features dict just before lookup.")
-                elif features[key] is None: # Should be an int tensor after utils.convert_features_to_tensors
-                    print(f"DEBUG CategoricalProcessor: Key '{key}' is PRESENT but its value is None (or raw None before tensor conversion).")
-                elif isinstance(features[key], torch.Tensor):
-                    print(f"DEBUG CategoricalProcessor: Key '{key}' is PRESENT. Value: {features[key]}, Dtype: {features[key].dtype}")
-                else:
-                    print(f"DEBUG CategoricalProcessor: Key '{key}' is PRESENT but is not a Tensor. Value: {features[key]}, Type: {type(features[key])}")
-            # ---- END DETAILED DEBUG for move<N>_id ----
+            # # ---- START DETAILED DEBUG for move<N>_id ----
+            # if key.startswith("move") and "_id" in key: # Focus on move_N_id keys
+            #     print(f"DEBUG CategoricalProcessor: Checking for key '{key}'. Features dict keys: {list(features.keys())}")
+            #     if key not in features:
+            #         print(f"DEBUG CategoricalProcessor: Key '{key}' is MISSING from input features dict just before lookup.")
+            #     elif features[key] is None: # Should be an int tensor after utils.convert_features_to_tensors
+            #         print(f"DEBUG CategoricalProcessor: Key '{key}' is PRESENT but its value is None (or raw None before tensor conversion).")
+            #     elif isinstance(features[key], torch.Tensor):
+            #         print(f"DEBUG CategoricalProcessor: Key '{key}' is PRESENT. Value: {features[key]}, Dtype: {features[key].dtype}")
+            #     else:
+            #         print(f"DEBUG CategoricalProcessor: Key '{key}' is PRESENT but is not a Tensor. Value: {features[key]}, Type: {type(features[key])}")
+            # # ---- END DETAILED DEBUG for move<N>_id ----
 
             if key not in features:
                 # Use padding index for missing features

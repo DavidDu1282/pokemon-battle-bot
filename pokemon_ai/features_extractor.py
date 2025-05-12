@@ -54,7 +54,7 @@ def _extract_pokemon_features(pokemon: Optional[Pokemon], is_active: bool, is_op
     features["type1_id"] = utils.map_type_to_id(pokemon.type_1)
     features["type2_id"] = utils.map_type_to_id(pokemon.type_2)
     features["status_id"] = utils.map_status_to_id(pokemon.status)
-    features["gender_id"] = utils.map_gender_to_id(str(pokemon.gender) if pokemon.gender else None)
+    features["gender_id"] = utils.map_gender_to_id(pokemon.gender)
 
     if is_active:
         # Guard against pokemon.moves or pokemon.moves.values() not being iterable/callable as expected
@@ -193,9 +193,12 @@ def _extract_field_weather_features(battle: Battle) -> Dict[str, Any]:
     features["active_weather_id"] = utils.map_field_or_weather_to_id(current_weather_enum)
 
     # --- Determine Active Terrain and its ID ---
-    # Assuming battle.field keys are Field enums. This gets the first one if multiple exist (e.g. from a custom game).
-    # Standard play usually has one active terrain.
-    current_terrain_enum = next(iter(battle.field)) if battle.field else None
+    # Find the first terrain effect in the fields
+    current_terrain_enum = None
+    for field_enum in battle.fields:
+        if field_enum in [Field.ELECTRIC_TERRAIN, Field.GRASSY_TERRAIN, Field.MISTY_TERRAIN, Field.PSYCHIC_TERRAIN]:
+            current_terrain_enum = field_enum
+            break
     features["active_terrain_id"] = utils.map_field_or_weather_to_id(current_terrain_enum)
 
     # --- Process Durations and Presence Flags from config map ---
@@ -205,7 +208,7 @@ def _extract_field_weather_features(battle: Battle) -> Dict[str, Any]:
             features[info["key_presence"]] = 0.0
         if info.get("source_enum_type") == "Field" and "key_duration" in info:
             features[info["key_duration"]] = 0.0
-    features["current_weather_duration_normalized"] = 0.0 # Ensure this is also initialized
+    features["current_weather_duration_normalized"] = 0.0
 
     # Populate weather presence and duration
     if current_weather_enum:
@@ -214,23 +217,17 @@ def _extract_field_weather_features(battle: Battle) -> Dict[str, Any]:
             features[weather_processing_info["key_presence"]] = 1.0
         
         # Handle weather duration
-        # poke-env's battle.weather is Dict[Weather, int], where int is turns remaining (-1 for infinite)
         weather_turns = battle.weather[current_weather_enum]
         if weather_turns == -1: # Infinite weather
             features["current_weather_duration_normalized"] = 1.0
         elif weather_turns > 0:
-            # Try to find specific max_value from config if available for this weather, else use general max
-            max_duration = config.MAX_STANDARD_WEATHER_DURATION # Default
-            if weather_processing_info and "max_value" in weather_processing_info: # Should exist for weathers with duration
-                max_duration = weather_processing_info["max_value"] 
-            elif weather_processing_info and weather_processing_info.get("type") == "weather_condition":
-                # If type is weather_condition but no max_value, use standard. Max value may not be in FIELD_AND_WEATHER_PROCESSING_MAP for weather, only field effects.
-                pass # Keep standard max_duration
-
+            max_duration = config.MAX_STANDARD_WEATHER_DURATION
+            if weather_processing_info and "max_value" in weather_processing_info:
+                max_duration = weather_processing_info["max_value"]
             features["current_weather_duration_normalized"] = min(max(weather_turns / max_duration, 0.0), 1.0)
 
     # Populate field effect presence and durations
-    for field_enum_from_battle, field_turns in battle.field.items(): # Iterate through active field effects
+    for field_enum_from_battle, field_turns in battle.fields.items():
         field_processing_info = config.FIELD_AND_WEATHER_PROCESSING_MAP.get(field_enum_from_battle)
         if field_processing_info:
             if "key_presence" in field_processing_info:
@@ -239,45 +236,45 @@ def _extract_field_weather_features(battle: Battle) -> Dict[str, Any]:
                 max_duration = field_processing_info.get("max_value", config.MAX_FIELD_EFFECT_DURATION)
                 if field_turns > 0:
                     features[field_processing_info["key_duration"]] = min(max(field_turns / max_duration, 0.0), 1.0)
-        # If current_terrain_enum was this field_enum_from_battle, its presence is already captured by active_terrain_id and specific presence key.
 
     return features
 
 def _extract_request_features(battle: Battle) -> Dict[str, Any]:
     features = {}
-    rd = battle.request_json # The request dictionary
     
-    for _, proc_info in config.REQUEST_PROCESSING_MAP.items():
-        key = proc_info["key"]
-        val = proc_info.get("default_value", 0.0)
-        
-        if "source_lambda" in proc_info:
-            try:
-                val = proc_info["source_lambda"](rd)
-            except Exception as e:
-                # print(f"Warning: Lambda error for request key {key}: {e}")
-                pass # Keep default
-        elif "source_path" in proc_info:
-            current_val = rd
-            try:
-                for p_key in proc_info["source_path"]:
-                    if isinstance(current_val, list) and isinstance(p_key, int) and 0 <= p_key < len(current_val):
-                        current_val = current_val[p_key]
-                    elif isinstance(current_val, dict):
-                        current_val = current_val.get(p_key)
-                    else:
-                        current_val = None; break
-                if current_val is not None:
-                    if proc_info["type"] == "boolean_to_float": val = float(bool(current_val))
-                    elif proc_info["type"] == "direct_float": val = float(current_val)
-                    # Add other types if needed
-            except Exception:
-                    pass # Keep default
-        
-        if proc_info.get("type") == "count_normalized" and "normalization_factor" in proc_info:
-            val = val / proc_info["normalization_factor"]
-
-        features[key] = min(max(float(val), 0.0), 1.0) # Ensure float and clip
+    # Process available moves for the active Pokemon
+    our_moves = battle.available_moves if battle.available_moves else []
+    features["request_num_available_moves"] = len(our_moves) / 4.0  # Normalize by max moves (4)
+    
+    # Process available switches
+    our_switches = battle.available_switches if battle.available_switches else []
+    features["request_num_available_switches"] = len(our_switches) / (config.MAX_TEAM_SIZE - 1)  # Normalize by max possible switches
+    
+    # Process gimmick flags
+    # These are List[bool] or List[bool|PokemonType] for each active Pokemon
+    # We only care about our active Pokemon (first element)
+    features["request_can_mega_evolve"] = float(battle.can_mega_evolve if battle.can_mega_evolve else False)
+    features["request_can_z_move"] = float(battle.can_z_move if battle.can_z_move else False)
+    features["request_can_dynamax"] = float(battle.can_dynamax if battle.can_dynamax else False)
+    
+    # For tera, we need to check if it's a bool or PokemonType
+    tera_value = battle.can_tera if battle.can_tera else False
+    if isinstance(tera_value, bool):
+        features["request_can_terastallize"] = float(tera_value)
+        features["request_tera_type"] = 0.0  # No type if can't tera
+    else:
+        features["request_can_terastallize"] = 1.0  # Can tera
+        features["request_tera_type"] = utils.map_type_to_id(tera_value) / utils.NUM_TYPES  # Normalize type ID
+    
+    # Force switch flag
+    features["request_is_force_switch"] = float(battle.force_switch)
+    
+    # Initialize any missing keys from REQUEST_PROCESSING_MAP with default values
+    for info in config.REQUEST_PROCESSING_MAP.values():
+        key = info["key"]
+        if key not in features:
+            features[key] = info.get("default_value", 0.0)
+    
     return features
 
 def _extract_structured_features(battle: Battle) -> Dict[str, Any]:

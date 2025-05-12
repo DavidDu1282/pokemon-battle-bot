@@ -12,7 +12,7 @@ from poke_env.ps_client.server_configuration import ServerConfiguration # Option
 
 # --- Configuration ---
 N_BATTLES = 10 # Number of battles to run
-BATTLE_FORMAT = "gen8randombattle"
+BATTLE_FORMAT = "gen0randombattle"
 # Configure desired logging level here (e.g., logging.DEBUG, logging.INFO, logging.WARNING)
 SCRIPT_LOG_LEVEL = logging.INFO
 # Set poke-env's internal logging level (can be different, e.g., WARNING to hide its INFO messages)

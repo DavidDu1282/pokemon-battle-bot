@@ -13,8 +13,24 @@ import torch
 PADDING_IDX = 0
 
 # --- Model Hyperparameters ---
+N_HEAD = 8
+NUM_ENCODER_LAYERS = 6
 D_MODEL = 256  # Dimension of transformer embeddings/hidden states
 MAX_SEQ_LEN = 64  # Maximum number of tokens in a processed game state sequence
+
+# --- Transformer Model Specific ---
+DIM_FEEDFORWARD = 1024  # Dimension of the feedforward network model in nn.TransformerEncoderLayer, often 4*D_MODEL
+DROPOUT = 0.1           # Dropout rate
+
+# --- PPO Training Hyperparameters ---
+LEARNING_RATE = 3e-4    # Optimizer learning rate
+GAMMA = 0.99            # Discount factor for future rewards
+GAE_LAMBDA = 0.95       # Lambda parameter for Generalized Advantage Estimation
+CLIP_RATIO = 0.2        # Clipping parameter for PPO surrogate objective
+VALUE_COEF = 0.5        # Coefficient for the value function loss in the total PPO loss
+ENTROPY_COEF = 0.01     # Coefficient for the entropy bonus (encourages exploration)
+MAX_GRAD_NORM = 0.5     # Maximum norm for gradient clipping
+PPO_EPOCHS = 10         # Number of optimization epochs per policy update
 
 # --- Embedding Dimensions ---
 # Adjust these based on vocabulary size and desired complexity

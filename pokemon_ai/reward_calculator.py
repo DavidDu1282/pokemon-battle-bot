@@ -80,8 +80,8 @@ class RewardCalculator:
 
     def _calculate_hp_reward(self, battle: AbstractBattle) -> float:
         """Calculates reward based on HP difference."""
-        own_hp = self._get_team_hp_fraction(battle.team.values(), battle.team_size())
-        opp_hp = self._get_team_hp_fraction(battle.opponent_team.values(), battle.team_size())
+        own_hp = self._get_team_hp_fraction(battle.team.values(), battle.team_size)
+        opp_hp = self._get_team_hp_fraction(battle.opponent_team.values(), battle.team_size)
 
         hp_reward = (own_hp - opp_hp) * self.hp_factor
         # reward_logger.debug(f"  HP Reward: Own HP Frac={own_hp:.3f}, Opp HP Frac={opp_hp:.3f} -> Reward={hp_reward:.4f}")

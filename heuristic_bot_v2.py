@@ -1,6 +1,6 @@
 # heuristic_bot_v2.py
+import logging
 import random
-import numpy as np # Keep for potential future teampreview/damage calc additions
 from poke_env.player import Player, BattleOrder, DefaultBattleOrder
 from poke_env.environment.move_category import MoveCategory
 from poke_env.environment.pokemon_type import PokemonType
@@ -11,7 +11,7 @@ from poke_env.environment.battle import Battle
 from utils import estimate_move_damage
 
 # --- Constants ---
-_GEN = 8 # Assuming Gen 8, adjust if needed
+_GEN = 9 # Assuming Gen 8, adjust if needed
 _GEN_DATA = GenData.from_gen(_GEN)
 STAB_BONUS = 1.5
 LOW_HP_THRESHOLD = 0.40 # Percentage of health considered "low" for recovery/switching
@@ -25,6 +25,8 @@ RECOVERY_MOVE_NAMES = {"recover", "roost", "moonlight", "morningsun", "synthesis
 class HeuristicBotV2(Player):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+
+        self.logger.setLevel(logging.ERROR)
         # Add any bot-specific state if needed
         # e.g., self.hazards_on_opponent_side = set()
         # e.g., self.hazards_on_my_side = set()
@@ -274,6 +276,18 @@ class HeuristicBotV2(Player):
         # Should be rare if logic above is sound
         # self.logger.warning("No ideal move found, falling back to random action.")
         return self.choose_random_move(battle)
+    
+    async def stop_listening(self):
+        """Stops listening for battle messages and cleans up resources."""
+        # Stop the websocket connection
+        if hasattr(self, '_ws'):
+            await self._ws.close()
+        
+        # Clear any remaining battles
+        self.battles.clear()
+        
+        # Reset internal state
+        # self.reset()
 
     # Optional: Add teampreview logic if needed for non-random formats
     # def teampreview(self, battle: Battle) -> BattleOrder:

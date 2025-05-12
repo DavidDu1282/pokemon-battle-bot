@@ -5,7 +5,7 @@ from poke_env.data import GenData
 from poke_env.environment import Pokemon, Move, MoveCategory, Status, PokemonType
 from poke_env.data.normalize import to_id_str # Added for species ID normalization
 
-_GEN = 8 # Assuming Gen 8, adjust if needed
+_GEN = 9 # Assuming Gen 8, adjust if needed
 _GEN_DATA = GenData.from_gen(_GEN)
 
 # Define STAB bonus (Commonly 1.5, adjust if needed for specific gens/rules)

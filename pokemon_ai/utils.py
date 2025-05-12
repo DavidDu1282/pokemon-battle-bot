@@ -6,12 +6,13 @@ import torch
 
 from typing import Optional # Ensure Optional is imported for type hints
 from poke_env.data.normalize import to_id_str
-from poke_env.environment import PokemonType, Status, Weather, Field, SideCondition, Effect # For type hinting and enum conversion
+from poke_env.environment import PokemonType, Status, Weather, Field, SideCondition, Effect, PokemonGender # For type hinting and enum conversion
 
 # --- Setup Logging ---
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+logger.setLevel(logging.ERROR)
 # --- Configuration & Data Loading ---
 
 # Determine the path to the mapping file relative to this config file.
@@ -263,7 +264,7 @@ def map_status_to_id(status_input: Optional[Status | str]) -> int:
     logger.warning(f"Status '{status_name_str}' (Normalized: '{normalized_status}') not found. Using unknown ID: {UNKNOWN_STATUS_ID}")
     return UNKNOWN_STATUS_ID
 
-def map_gender_to_id(gender_name: Optional[str]) -> int:
+def map_gender_to_id(gender_name: Optional[PokemonGender | str]) -> int:
     """Maps a gender name string to its ID using _POKEMON_DATA_MAPS.
     Handles 'MALE', 'FEMALE', 'NEUTRAL', or None.
     """
@@ -274,7 +275,13 @@ def map_gender_to_id(gender_name: Optional[str]) -> int:
     # or directly use the input if it's already in the correct format.
     # poke-env Pokemon.gender is an enum, convert to string: str(pokemon.gender)
     # The to_id_str will lowercase it.
-    normalized_gender = to_id_str(gender_name) 
+    gender_name_str: str
+    if isinstance(gender_name, PokemonGender):
+        # Status enum from poke-env: BRN, FRZ, PAR, PSN, SLP, TOX
+        gender_name_str = gender_name.name.lower() # e.g. "brn"
+    else: # it's a string
+        gender_name_str = gender_name
+    normalized_gender = to_id_str(gender_name_str) 
     
     if normalized_gender in _GENDERS_MAP:
         return _GENDERS_MAP[normalized_gender]
