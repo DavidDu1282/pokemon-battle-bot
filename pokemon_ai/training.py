@@ -111,7 +111,7 @@ class RolloutBufferStorage:
                 batch_indices = indices[start:end]
 
                 yield {
-                    "states": all_states_tensor[batch_indices],
+                    "states": all_states_tensor[batch_indices].squeeze(1),
                     "old_log_probs": {k: v[batch_indices] for k, v in all_old_log_probs.items()},
                     "actions": {k: v[batch_indices] for k, v in all_actions.items()},
                     "advantages": self.advantages[batch_indices],
@@ -197,12 +197,14 @@ class PokemonRLTrainer:
             A TrajectoryData object for the battle, or None if processing fails.
         """
         battle_tag = battle.battle_tag
-        logger.debug(f"Processing battle {battle_tag} history for trajectory.")
+        logger.info(f"Processing battle {battle_tag} history for trajectory.")
 
         battle_history = self.player.battle_data.get(battle_tag)
+
+        logger.info(battle_history.keys())
         if not battle_history or 'turns' not in battle_history or not battle_history['turns']:
             logger.warning(f"No turn data found for {battle_tag}. Cannot create trajectory.")
-            self.player.battle_data.pop(battle_tag, None)
+            # self.player.battle_data.pop(battle_tag, None)
             return None
 
         turns_data = battle_history['turns']
@@ -210,12 +212,12 @@ class PokemonRLTrainer:
             sorted_turns = sorted(turns_data.keys())
         except TypeError:
             logger.error(f"Turn keys for {battle_tag} not sortable. Data: {turns_data.keys()}")
-            self.player.battle_data.pop(battle_tag, None)
+            # self.player.battle_data.pop(battle_tag, None)
             return None
 
         if not sorted_turns:
             logger.warning(f"Turn data for {battle_tag} empty. Skipping trajectory.")
-            self.player.battle_data.pop(battle_tag, None)
+            # self.player.battle_data.pop(battle_tag, None)
             return None
 
         trajectory = TrajectoryData()
@@ -223,6 +225,7 @@ class PokemonRLTrainer:
 
         for i, turn_num in enumerate(sorted_turns):
             current_turn_data = turns_data.get(turn_num)
+            # logger.info(f"current_turn_data: {current_turn_data}")
             if not current_turn_data or \
                'state_tensor' not in current_turn_data or \
                'action_logits' not in current_turn_data or \
@@ -278,7 +281,7 @@ class PokemonRLTrainer:
             trajectory.log_probs.append(log_probs_t) # Store log P(a_t | s_t)
 
         # --- Cleanup ---
-        self.player.battle_data.pop(battle_tag, None)
+        # self.player.battle_data.pop(battle_tag, None)
         logger.debug(f"Processed battle {battle_tag} into trajectory. Length: {len(trajectory.states)}. Total Reward: {total_reward_calculated:.2f}")
 
         return trajectory
@@ -337,7 +340,9 @@ class PokemonRLTrainer:
         self.player.set_train_mode(True) # Ensure model is in training mode
 
         for epoch, batch in enumerate(self.rollout_buffer.generate_batches(self.batch_size, self.n_epochs)):
+            
             states = batch["states"].to(self.device)
+            logger.info(f"states.shape: {states.shape}")
             old_log_probs_batch = {k: v.to(self.device) for k, v in batch["old_log_probs"].items()}
             actions_batch = {k: v.to(self.device) for k, v in batch["actions"].items()}
             advantages_batch = batch["advantages"].to(self.device)
