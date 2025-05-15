@@ -5,7 +5,6 @@ from typing import List, Dict, Optional
 from .base_processor import BaseProcessor
 from .numerical_processor import NumericalProcessor
 from .categorical_processor import CategoricalProcessor, CategoricalFeatureConfig
-# from .. import config # To guide instantiation, but not strictly needed for class definition
 
 class ModularFeatureProcessor(BaseProcessor):
     """

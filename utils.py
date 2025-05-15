@@ -2,7 +2,7 @@
 import math
 from typing import Dict, Optional # Import Dict and Optional for type hints
 from poke_env.data import GenData
-from poke_env.environment import Pokemon, Move, MoveCategory, Status, PokemonType
+from poke_env.environment import Pokemon, Move, MoveCategory, Status, PokemonType, Weather, Field, SideCondition, Battle
 from poke_env.data.normalize import to_id_str # Added for species ID normalization
 
 _GEN = 9 # Assuming Gen 8, adjust if needed
@@ -78,34 +78,26 @@ def _get_stat_with_boosts(pokemon: Pokemon, stat_name: str, gen_data: GenData) -
     return max(1.0, stat_to_use * multiplier) # Ensure stat is at least 1
 
 
-def estimate_move_damage(move: Move, user: Pokemon, target: Pokemon | None) -> float:
+def estimate_move_damage(move: Move, user: Pokemon, target: Pokemon | None, battle: Battle | None = None) -> float:
     """
     Estimates the potential damage of a move based on the core damage formula.
-
-    Uses Level, Base Power, Attack/Special Attack, Defense/Special Defense,
-    STAB, and Type Effectiveness. Ignores critical hits, random variance,
-    items, abilities (except potentially Burn), weather, etc. for simplicity.
-
-    Handles cases where required stats might be None.
-
-    Formula structure based on: https://bulbapedia.bulbagarden.net/wiki/Damage
+    Now includes field effects like weather, terrain, and screens.
 
     Args:
         move: The move being considered.
         user: The Pokemon using the move.
         target: The Pokemon receiving the move. Can be None if target is unknown.
+        battle: The current battle state. Used for field effects.
 
     Returns:
-        An estimated damage value (float). Returns 0.0 for status moves,
-        moves with 0 base power, if the target is None, or if required stats
-        are missing/None.
+        An estimated damage value (float).
     """
     # 1. Handle non-damaging moves or unknown target
     if move.category == MoveCategory.STATUS or move.base_power == 0 or target is None:
         return 0.0
 
     # 2. Get relevant stats and level
-    level = getattr(user, 'level', 100) # Assume level 100 if not specified
+    level = getattr(user, 'level', 100)
     base_power = float(move.base_power)
 
     attack_stat_val: float
@@ -118,61 +110,72 @@ def estimate_move_damage(move: Move, user: Pokemon, target: Pokemon | None) -> f
         attack_stat_val = _get_stat_with_boosts(user, 'spa', _GEN_DATA)
         defense_stat_val = _get_stat_with_boosts(target, 'spd', _GEN_DATA)
     else:
-        # Should not happen for damaging moves, but safeguard
         return 0.0
 
     # Safeguard against division by zero or negative defense
     if defense_stat_val <= 0:
-        defense_stat_val = 1 # Prevent division by zero/weird results
+        defense_stat_val = 1
 
     # 3. Calculate STAB bonus
     stab = STAB_BONUS if move.type and move.type in user.types else 1.0
-    # Future enhancement: Check user Ability for Adaptability (stab = 2.0)
 
     # 4. Calculate Type Effectiveness
     effectiveness = target.damage_multiplier(move.type)
-    if effectiveness == 0: # Move is ineffective
+    if effectiveness == 0:
         return 0.0
 
     # --- Core Damage Formula Calculation ---
-    # (((((2 * Level / 5) + 2) * BasePower * AttackStat) / DefenseStat) / 50) + 2
-    # Using float division throughout
-
     damage = ((2.0 * level / 5.0) + 2.0)
     damage *= base_power
-    damage *= (attack_stat_val / defense_stat_val) # Ratio of offensive to defensive stat
+    damage *= (attack_stat_val / defense_stat_val)
     damage /= 50.0
     damage += 2.0
 
     # --- Apply Multipliers ---
-    # Order can matter for exact calculation, but for estimation this is okay.
-
     # STAB
     damage *= stab
 
     # Type Effectiveness
     damage *= effectiveness
 
-    # Burn Modifier (Halves Physical damage unless user has Guts)
-    # Note: Requires knowing the user's ability for Guts interaction.
+    # Burn Modifier
     if move.category == MoveCategory.PHYSICAL and user.status == Status.BRN:
-        # has_guts = getattr(user, 'ability', None) == 'Guts' # Example check
-        # if not has_guts:
-            # TODO: Check for Guts ability if ability information is available
+        damage *= 0.5
+
+    # Field Effects
+    if battle:
+        # Weather effects
+        if battle.weather:
+            weather = next(iter(battle.weather))
+            if weather == Weather.SUNNYDAY:
+                if move.type == PokemonType.FIRE:
+                    damage *= 1.5
+                elif move.type == PokemonType.WATER:
+                    damage *= 0.5
+            elif weather == Weather.RAINDANCE:
+                if move.type == PokemonType.WATER:
+                    damage *= 1.5
+                elif move.type == PokemonType.FIRE:
+                    damage *= 0.5
+
+        # Terrain effects
+        for field in battle.fields:
+            if field == Field.ELECTRIC_TERRAIN and move.type == PokemonType.ELECTRIC:
+                damage *= 1.3
+            elif field == Field.GRASSY_TERRAIN and move.type == PokemonType.GRASS:
+                damage *= 1.3
+            elif field == Field.PSYCHIC_TERRAIN and move.type == PokemonType.PSYCHIC:
+                damage *= 1.3
+            elif field == Field.MISTY_TERRAIN and move.type == PokemonType.DRAGON:
+                damage *= 0.5
+
+        # Screen effects
+        if move.category == MoveCategory.PHYSICAL and SideCondition.REFLECT in battle.side_conditions:
+            damage *= 0.5
+        elif move.category == MoveCategory.SPECIAL and SideCondition.LIGHT_SCREEN in battle.side_conditions:
             damage *= 0.5
 
-    # Other potential modifiers (Weather, Screens, etc.) could be added here
-    # if the necessary battle state information is available. Example:
-    # if battle_state.weather == Weather.SUNNYDAY and move.type == Type.FIRE:
-    #     damage *= 1.5
-    # elif battle_state.weather == Weather.SUNNYDAY and move.type == Type.WATER:
-    #     damage *= 0.5
-    # # ... etc. for Rain, Screens...
-
-    # We are *not* including the random factor (0.85-1.0) for estimation.
-    # We are *not* including critical hits by default.
-
-    return max(0.0, damage) # Ensure damage isn't negative due to unforeseen factors
+    return max(0.0, damage)
 
 # Example Usage (assuming you have user_pokemon, opponent_pokemon, and a move object):
 # estimated_dmg = estimate_move_damage(some_move, user_pokemon, opponent_pokemon)

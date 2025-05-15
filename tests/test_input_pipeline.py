@@ -9,7 +9,7 @@ from poke_env.environment.field import Field
 from poke_env.environment.weather import Weather
 from poke_env.environment.status import Status
 
-from pokemon_ai.input_pipeline import GameStateInputProcessor
+from pokemon_aipokemon_ai.utils.input_processor import GameStateInputProcessor
 from pokemon_ai import config
 
 class TestGameStateInputProcessor:

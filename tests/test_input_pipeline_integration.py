@@ -7,7 +7,7 @@ from poke_env.environment.side_condition import SideCondition
 from poke_env.environment.field import Field
 from poke_env.environment.weather import Weather
 
-from pokemon_ai.input_pipeline import GameStateInputProcessor
+from pokemon_aipokemon_ai.utils.input_processor import GameStateInputProcessor
 from pokemon_ai.processors.modular_feature_processor import ModularFeatureProcessor
 from pokemon_ai import config
 from pokemon_ai import utils

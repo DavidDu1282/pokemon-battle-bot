@@ -6,7 +6,7 @@ from poke_env.environment.pokemon import Pokemon
 from poke_env.environment.status import Status
 from poke_env.environment.effect import Effect
 
-from pokemon_ai.input_pipeline import GameStateInputProcessor
+from pokemon_aipokemon_ai.utils.input_processor import GameStateInputProcessor
 from pokemon_ai import config
 
 class TestGameStateInputProcessorEdgeCases:
