@@ -195,11 +195,7 @@ class TransformerRLPlayer(Player):
                     'action_indices': None,
                     'action_log_probs': None,  # Added for finished battles
                     'chosen_order': None,
-                    'state_value': self.reward_calculator.calculate_reward(
-                        battle,
-                        self.battle_data[battle_tag]['last_own_fainted'],
-                        self.battle_data[battle_tag]['last_opp_fainted']
-                    ),
+                    'state_value': self.reward_calculator.calculate_reward(battle),
                     'reward': None,
                     'next_state_tensor': None
                 }
@@ -218,15 +214,7 @@ class TransformerRLPlayer(Player):
                 }
             self.logger.debug(f"Initialized data storage for new battle: {battle_tag}")
 
-        last_own_fainted = self.battle_data[battle_tag]['last_own_fainted']
-        last_opp_fainted = self.battle_data[battle_tag]['last_opp_fainted']
-        current_state_reward_value = self.reward_calculator.calculate_reward(
-            battle,
-            last_own_fainted,
-            last_opp_fainted
-        )
-        self.battle_data[battle_tag]['last_own_fainted'] = sum(1 for p in battle.team.values() if p.fainted)
-        self.battle_data[battle_tag]['last_opp_fainted'] = sum(1 for p in battle.opponent_team.values() if p.fainted)
+        current_state_reward_value = self.reward_calculator.calculate_reward(battle)
 
         state_tensor = self.state_processor(battle, device=self.device)
 
@@ -300,138 +288,6 @@ class TransformerRLPlayer(Player):
         )
 
         return battle_order
-    # def choose_move(self, battle: AbstractBattle) -> BattleOrder:
-    #     """
-    #     Main method called by poke-env to choose an action for the current turn.
-    #     Stores relevant state/action/logits in self.battle_data for later processing.
-    #     """
-    #     # 1. Check for edge cases
-    #     # REMOVED: self._update_rewards(battle=battle) - Rewards handled by trainer later
-    #     if battle.finished:
-    #         self.logger.debug(f"Battle {battle.battle_tag} is finished. No move needed.")
-    #         # Store final state data before returning
-    #         battle_tag = battle.battle_tag
-    #         if battle_tag in self.battle_data:
-    #             turn = battle.turn
-    #             # Store the final state even for finished battles
-    #             self.battle_data[battle_tag]['turns'][turn] = {
-    #                 'state_tensor': self.state_processor(battle, device=self.device).cpu(),
-    #                 'action_logits': None,  # No action needed for finished battle
-    #                 'action_indices': None,
-    #                 'chosen_order': ForfeitBattleOrder(),
-    #                 'state_value': self.reward_calculator.calculate_reward(
-    #                     battle,
-    #                     self.battle_data[battle_tag]['last_own_fainted'],
-    #                     self.battle_data[battle_tag]['last_opp_fainted']
-    #                 ),
-    #                 'reward': None,
-    #                 'next_state_tensor': None
-    #             }
-    #         return None
-    #     if battle.force_switch:
-    #         # TODO: Decide if model should predict forced switches or just use default.
-    #         # If model predicts, need to ensure state processing and action mapping handle it.
-    #         # Using default for now.
-    #         return self.choose_default_move()
-
-    #     battle_tag = battle.battle_tag
-    #     turn = battle.turn
-
-    #     # Initialize data storage for this battle if it's the first turn we see
-    #     if battle_tag not in self.battle_data:
-    #         self.battle_data[battle_tag] = {'turns': {},
-    #             'last_own_fainted': 0,  # Initialize fainted count
-    #             'last_opp_fainted': 0 # Initialize fainted count
-    #             }
-    #         self.logger.debug(f"Initialized data storage for new battle: {battle_tag}")
-
-    #     # --- Calculate Reward/Value for the CURRENT state ---
-    #     # Use the fainted counts stored for this specific battle
-    #     last_own_fainted = self.battle_data[battle_tag]['last_own_fainted']
-    #     last_opp_fainted = self.battle_data[battle_tag]['last_opp_fainted']
-    #     current_state_reward_value = self.reward_calculator.calculate_reward(
-    #         battle,
-    #         last_own_fainted,
-    #         last_opp_fainted
-    #     )
-    #     # Update fainted counts for the *next* calculation (relevant if reward calc needs delta)
-    #     self.battle_data[battle_tag]['last_own_fainted'] = sum(1 for p in battle.team.values() if p.fainted)
-    #     self.battle_data[battle_tag]['last_opp_fainted'] = sum(1 for p in battle.opponent_team.values() if p.fainted)
-    #     # --- End Reward Calculation ---
-
-    #     # 2. Process battle state
-    #     state_tensor = self.state_processor(battle, device=self.device)
-
-    #     # 3. Get action logits from the Transformer model
-    #     self.action_model.eval() # Ensure model is in eval mode for inference
-    #     with torch.no_grad():
-    #         action_logits = self.action_model(state_tensor)
-
-    #     # 4. Create action masks
-    #     num_available_moves = len(battle.available_moves)
-    #     num_available_switches = len(battle.available_switches)
-    #     base_action_mask = torch.zeros(settings.NUM_BASE_ACTIONS, device=self.device)
-    #     base_action_mask[:num_available_moves] = 1.0
-    #     if num_available_switches > 0:
-    #         base_action_mask[4:4 + num_available_switches] = 1.0
-
-    #     mega_mask = torch.tensor([1.0 if battle.can_mega_evolve else 0.0], device=self.device)
-    #     z_move_mask = torch.tensor([1.0 if battle.can_z_move and battle.active_pokemon and battle.active_pokemon.can_z_move else 0.0], device=self.device)
-    #     dynamax_mask = torch.tensor([1.0 if battle.can_dynamax and battle.active_pokemon and not battle.active_pokemon.is_dynamaxed else 0.0], device=self.device)
-    #     tera_mask = torch.tensor([1.0 if battle.can_tera else 0.0], device=self.device)
-
-    #     # 5. Apply masks to logits
-    #     # Use .detach() to prevent gradients from flowing back if not needed here
-    #     # Also use deepcopy on the dictionary from the model in case it's reused internally
-    #     masked_logits = {
-    #         'base_action': action_logits['base_action'].detach() + (1 - base_action_mask) * -1e9,
-    #         'mega': action_logits['mega'].detach() + (1 - mega_mask) * -1e9,
-    #         'z_move': action_logits['z_move'].detach() + (1 - z_move_mask) * -1e9,
-    #         'dynamax': action_logits['dynamax'].detach() + (1 - dynamax_mask) * -1e9,
-    #         'tera': action_logits['tera'].detach() + (1 - tera_mask) * -1e9
-    #     }
-    #     # Store logits on CPU to save GPU memory
-    #     stored_logits = {k: v.cpu() for k, v in masked_logits.items()}
-
-    #     # 6. Sample or select action indices
-    #     chosen_indices = {}
-    #     for action_type, logits in masked_logits.items():
-    #         probs = F.softmax(logits.squeeze(0), dim=-1)
-    #         if self.sample_actions and torch.sum(probs) > 0: # Ensure probs sum > 0 before sampling
-    #             try:
-    #                 action_index = torch.multinomial(probs, 1).item()
-    #             except RuntimeError as e:
-    #                 # Handle cases where probabilities might be NaN or all zero after masking/softmax
-    #                 self.logger.warning(f"Multinomial sampling failed for {action_type} (probs: {probs}): {e}. Using argmax.")
-    #                 action_index = torch.argmax(probs, dim=-1).item()
-    #         elif torch.sum(probs) > 0: # Argmax case
-    #             action_index = torch.argmax(probs, dim=-1).item()
-    #         else: # No valid actions available after masking
-    #             self.logger.warning(f"No valid action found for {action_type} after masking. Defaulting to index 0.")
-    #             action_index = 0 # Default to index 0 if all masked out
-    #         chosen_indices[action_type] = action_index
-
-
-    #     # 7. Map chosen indices to a poke-env BattleOrder
-    #     battle_order = self._map_action_to_battle_order(chosen_indices, battle)
-
-    #     # --- Store turn data associated with this battle_tag and turn ---
-    #     # Note: Reward and next_state will be added later by the Trainer/processing logic
-    #     self.battle_data[battle_tag]['turns'][turn] = {
-    #         'state_tensor': state_tensor.cpu(), # Store state tensor (on CPU)
-    #         'action_logits': stored_logits,    # Store masked logits (on CPU)
-    #         'action_indices': chosen_indices,  # Store chosen action indices
-    #         'chosen_order': battle_order,       # Store the resulting order
-    #         'state_value': current_state_reward_value,
-    #         'reward': None,                    # Placeholder for reward (to be filled later)
-    #         'next_state_tensor': None          # Placeholder for next state (to be filled later)
-    #     }
-    #     # ---------------------------------------------------------------
-    #     self.logger.debug(
-    #         f"Turn {battle.turn} ({battle_tag}): Stored state/action. Chosen Order: {battle_order}"
-    #     )
-
-    #     return battle_order
 
 
     def reset(self):

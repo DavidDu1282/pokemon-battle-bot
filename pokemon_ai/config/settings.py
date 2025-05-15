@@ -679,12 +679,12 @@ if _duplicates_master:
 
 # --- Reward Function Constants ---
 # You should TUNE these weights based on experimentation!
-REWARD_VICTORY_FACTOR = 10.0
+REWARD_VICTORY_FACTOR = 3.0
 REWARD_HP_FACTOR = 0.7 # Multiplied by % HP damage dealt
 REWARD_FAINT_POKEMON_FACTOR = 0.3
 REWARD_STATUS_INFLICTED_FACTOR = 0.3 # For applying status to opponent
 REWARD_HAZARD_SET_FACTOR = 0.5 # For setting hazards on opponent side
-REWARD_PER_TURN_PENALTY = -0.001 # Small penalty per turn to prevent infinite loops of switching
+REWARD_PER_TURN_PENALTY = -0.00001 # Small penalty per turn to prevent infinite loops of switching
 REWARD_BOOST_FACTOR = 0.15 # Multiplied by stages of boosts
 # ----------------------------------
 DEVICE = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"

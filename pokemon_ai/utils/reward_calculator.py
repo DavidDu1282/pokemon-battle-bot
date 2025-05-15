@@ -136,11 +136,11 @@ class RewardCalculator:
         # Add contribution from unrevealed Pokémon (assuming 100% HP = 1.0 fraction)
         total_hp_percentage_sum += unrevealed_count * 1.0
 
-        self.logger.debug(
-            f"HP calculation: Expected Size={expected_team_size}, "
-            f"Revealed={actual_revealed_count}, Unrevealed={unrevealed_count}, "
-            f"Total % Sum={total_hp_percentage_sum:.4f}"
-        )
+        # self.logger.debug(
+        #     f"HP calculation: Expected Size={expected_team_size}, "
+        #     f"Revealed={actual_revealed_count}, Unrevealed={unrevealed_count}, "
+        #     f"Total % Sum={total_hp_percentage_sum:.4f}"
+        # )
 
         # Calculate the average percentage
         average_hp_percentage = total_hp_percentage_sum / expected_team_size
@@ -148,7 +148,7 @@ class RewardCalculator:
         # Ensure the result is clamped between 0.0 and 1.0
         final_fraction = max(0.0, min(1.0, average_hp_percentage))
 
-        self.logger.debug(f"  Final Average HP Fraction = {final_fraction:.4f}")
+        # self.logger.debug(f"  Final Average HP Fraction = {final_fraction:.4f}")
         return final_fraction
 
     def _calculate_hazard_reward(self, battle: AbstractBattle) -> float:
@@ -246,15 +246,12 @@ class RewardCalculator:
 
         return status_reward
 
-    def _calculate_faint_reward(self, battle: AbstractBattle, last_own_fainted: int, last_opponent_fainted: int) -> float:
+    def _calculate_faint_reward(self, battle: AbstractBattle) -> float:
         """Calculates reward based on newly fainted Pokemon."""
-        new_own_fainted_count = sum(1 for p in battle.team.values() if p.fainted)
-        new_opponent_fainted_count = sum(1 for p in battle.opponent_team.values() if p.fainted) # Based on known fainted
+        own_fainted_count = sum(1 for p in battle.team.values() if p.fainted)
+        opponent_fainted_count = sum(1 for p in battle.opponent_team.values() if p.fainted) # Based on known fainted
 
-        own_fainted_this_turn = max(0, new_own_fainted_count - last_own_fainted)
-        opponent_fainted_this_turn = max(0, new_opponent_fainted_count - last_opponent_fainted)
-
-        faint_reward = (opponent_fainted_this_turn - own_fainted_this_turn) * self.faint_factor
+        faint_reward = (opponent_fainted_count - own_fainted_count) * self.faint_factor
         # reward_logger.debug(f"  Faint Reward: Own Fainted={own_fainted_this_turn}, Opp Fainted={opponent_fainted_this_turn} -> Reward={faint_reward:.4f}")
         return faint_reward
 
@@ -270,14 +267,12 @@ class RewardCalculator:
             # reward_logger.debug(f"  Win/Loss Reward: Battle Ongoing -> Reward=0.0")
             return 0.0
 
-    def calculate_reward(self, battle: AbstractBattle, last_own_fainted: int, last_opponent_fainted: int) -> float:
+    def calculate_reward(self, battle: AbstractBattle) -> float:
         """
         Calculates the total reward for the current battle state transition.
 
         Args:
             battle: The current AbstractBattle object.
-            last_own_fainted: Number of own Pokemon fainted *before* this turn.
-            last_opponent_fainted: Number of opponent Pokemon fainted *before* this turn.
 
         Returns:
             The calculated reward for the turn.
@@ -291,7 +286,7 @@ class RewardCalculator:
         # Calculate components for an ongoing battle
         hp_reward = self._calculate_hp_reward(battle)
         status_reward = self._calculate_status_reward(battle)
-        faint_reward = self._calculate_faint_reward(battle, last_own_fainted, last_opponent_fainted)
+        faint_reward = self._calculate_faint_reward(battle)
         boost_reward = self._calculate_boost_reward(battle)
         hazard_reward = self._calculate_hazard_reward(battle)
 

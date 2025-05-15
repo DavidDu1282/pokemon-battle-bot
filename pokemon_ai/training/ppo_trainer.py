@@ -254,22 +254,24 @@ class PokemonRLTrainer:
                     next_value_t_plus_1 = 0.0
 
             # --- Reward Calculation ---
-            # Simple immediate reward (e.g., +1 win, -1 loss, 0 otherwise)
-            # OR a shaping reward based on value difference (careful with stability)
-            # Let's use a simple immediate reward for now, applied ONLY at the end
-            reward_t = 0.0
+            # For non-terminal states, use value difference
+            # For terminal state, use the final value directly
+            if not is_last_turn:
+                reward_t = next_value_t_plus_1 - value_t  # Reward is the difference in state values
+            else:
+                reward_t = 0  # Use the final state's value directly
+
+            # Add win/loss bonus only at the end of the battle
             if done_t:
                 if battle.won:
-                    reward_t = self.win_bonus # Using win_bonus directly as reward
+                    reward_t += self.win_bonus
                 elif battle.lost:
-                    reward_t = self.loss_penalty # Using loss_penalty directly as reward
-                # Potentially add small reward/penalty per step otherwise? (-0.01?)
-
-            total_reward_calculated += reward_t # Keep track for logging if needed
+                    reward_t += self.loss_penalty
+            
+            total_reward_calculated += reward_t
+            # logger.debug(f"Turn {turn_num} - Total reward so far: {total_reward_calculated:.4f}")
 
             # --- Store in Trajectory ---
-            # Apply squeeze IF states/logits were stored as [1, ...]
-            # Assuming they are now stored squeezed based on previous discussion
             trajectory.states.append(state_t.detach().cpu())
             trajectory.action_logits.append({k: v.detach().cpu() for k, v in logits_t.items()})
             trajectory.action_indices.append(indices_t)
@@ -324,10 +326,10 @@ class PokemonRLTrainer:
         # the collection phase and passes it here.
         # Placeholder: Use value of last state if not done, else 0.
         if not self.rollout_buffer.dones[-1]:
-             last_value = self.rollout_buffer.values[-1] # Approx V(s_N)
-             logger.warning(f"Rollout ended mid-episode. Using last state value {last_value:.4f} for GAE bootstrapping.")
+            last_value = self.rollout_buffer.values[-1] # Approx V(s_N)
+            logger.warning(f"Rollout ended mid-episode. Using last state value {last_value:.4f} for GAE bootstrapping.")
         else:
-             last_value = 0.0 # Terminal state has value 0
+            last_value = 0.0 # Terminal state has value 0
 
         # Compute GAE for the whole buffer
         self.rollout_buffer.compute_advantages_and_returns(last_value, self.gamma, self.gae_lambda, self.device)
@@ -340,7 +342,7 @@ class PokemonRLTrainer:
         for epoch, batch in enumerate(self.rollout_buffer.generate_batches(self.batch_size, self.n_epochs)):
             
             states = batch["states"].to(self.device)
-            logger.info(f"states.shape: {states.shape}")
+            # logger.info(f"states.shape: {states.shape}")
             old_log_probs_batch = {k: v.to(self.device) for k, v in batch["old_log_probs"].items()}
             actions_batch = {k: v.to(self.device) for k, v in batch["actions"].items()}
             advantages_batch = batch["advantages"].to(self.device)
