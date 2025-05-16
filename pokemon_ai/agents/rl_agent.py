@@ -36,6 +36,7 @@ class TransformerRLPlayer(Player):
         action_model: PokemonActionTransformer,
         device: torch.device = torch.device("cpu"),
         sample_actions: bool = True,
+        track_battle_history: bool = True,
         **kwargs
     ):
         super().__init__(**kwargs)
@@ -108,9 +109,10 @@ class TransformerRLPlayer(Player):
         self.action_model = action_model.to(device)
         self.device = device
         self.sample_actions = sample_actions
-
+        self.track_battle_history = track_battle_history
         # --- Per-Battle Data Storage ---
         # Stores dict[battle_tag, dict{'turns': dict{turn_num: dict{state, logits, indices, etc}}}]
+        # if self.track_battle_history:
         self.battle_data: Dict[str, Dict[str, Any]] = {}
         # -----------------------------
 
@@ -185,20 +187,21 @@ class TransformerRLPlayer(Player):
         """
         # 1. Check for edge cases
         if battle.finished:
-            self.logger.debug(f"Battle {battle.battle_tag} is finished. No move needed.")
-            battle_tag = battle.battle_tag
-            if battle_tag in self.battle_data:
-                turn = battle.turn
-                self.battle_data[battle_tag]['turns'][turn] = {
-                    'state_tensor': self.state_processor(battle, device=self.device).cpu(),
-                    'action_logits': None,
-                    'action_indices': None,
-                    'action_log_probs': None,  # Added for finished battles
-                    'chosen_order': None,
-                    'state_value': self.reward_calculator.calculate_reward(battle),
-                    'reward': None,
-                    'next_state_tensor': None
-                }
+            if self.track_battle_history:
+                self.logger.debug(f"Battle {battle.battle_tag} is finished. No move needed.")
+                battle_tag = battle.battle_tag
+                if battle_tag in self.battle_data:
+                    turn = battle.turn
+                    self.battle_data[battle_tag]['turns'][turn] = {
+                        'state_tensor': self.state_processor(battle, device=self.device).cpu(),
+                        'action_logits': None,
+                        'action_indices': None,
+                        'action_log_probs': None,  # Added for finished battles
+                        'chosen_order': None,
+                        'state_value': self.reward_calculator.calculate_reward(battle),
+                        'reward': None,
+                        'next_state_tensor': None
+                    }
             return None # Return None as per superclass documentation for finished battles.
 
         if battle.force_switch:
@@ -207,12 +210,13 @@ class TransformerRLPlayer(Player):
         battle_tag = battle.battle_tag
         turn = battle.turn
 
-        if battle_tag not in self.battle_data:
-            self.battle_data[battle_tag] = {'turns': {},
-                'last_own_fainted': 0,
-                'last_opp_fainted': 0
-                }
-            self.logger.debug(f"Initialized data storage for new battle: {battle_tag}")
+        if self.track_battle_history:
+            if battle_tag not in self.battle_data:
+                self.battle_data[battle_tag] = {'turns': {},
+                    'last_own_fainted': 0,
+                    'last_opp_fainted': 0
+                    }
+                self.logger.debug(f"Initialized data storage for new battle: {battle_tag}")
 
         current_state_reward_value = self.reward_calculator.calculate_reward(battle)
 
@@ -272,20 +276,20 @@ class TransformerRLPlayer(Player):
 
 
         battle_order = self._map_action_to_battle_order(chosen_indices, battle)
-
-        self.battle_data[battle_tag]['turns'][turn] = {
-            'state_tensor': state_tensor.cpu(),
-            'action_logits': stored_logits,
-            'action_indices': chosen_indices,
-            'action_log_probs': action_log_probs,  # Store action log probabilities
-            'chosen_order': battle_order,
-            'state_value': current_state_reward_value,
-            'reward': None,
-            'next_state_tensor': None
-        }
-        self.logger.debug(
-            f"Turn {battle.turn} ({battle_tag}): Stored state/action. Chosen Order: {battle_order}"
-        )
+        if self.track_battle_history:
+            self.battle_data[battle_tag]['turns'][turn] = {
+                'state_tensor': state_tensor.cpu(),
+                'action_logits': stored_logits,
+                'action_indices': chosen_indices,
+                'action_log_probs': action_log_probs,  # Store action log probabilities
+                'chosen_order': battle_order,
+                'state_value': current_state_reward_value,
+                'reward': None,
+                'next_state_tensor': None
+            }
+            self.logger.debug(
+                f"Turn {battle.turn} ({battle_tag}): Stored state/action. Chosen Order: {battle_order}"
+            )
 
         return battle_order
 
