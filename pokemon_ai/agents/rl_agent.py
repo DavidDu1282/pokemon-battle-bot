@@ -199,7 +199,6 @@ class TransformerRLPlayer(Player):
                         'action_log_probs': None,  # Added for finished battles
                         'chosen_order': None,
                         'state_value': self.reward_calculator.calculate_reward(battle),
-                        'reward': None,
                         'next_state_tensor': None
                     }
             return None # Return None as per superclass documentation for finished battles.
@@ -284,7 +283,6 @@ class TransformerRLPlayer(Player):
                 'action_log_probs': action_log_probs,  # Store action log probabilities
                 'chosen_order': battle_order,
                 'state_value': current_state_reward_value,
-                'reward': None,
                 'next_state_tensor': None
             }
             self.logger.debug(
