@@ -18,7 +18,7 @@ import time
 import argparse
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure
-
+from utils import get_mongo_collection
 # --- Configuration ---
 
 # === MongoDB Configuration ===
@@ -41,22 +41,22 @@ GEN9_SINGLES_FORMATS = [
 
 # --- Main Script ---
 
-def get_mongo_collection():
-    """
-    Establishes a connection to MongoDB and returns the collection object.
-    Handles connection errors gracefully.
-    """
-    try:
-        client = MongoClient(MONGO_CONNECTION_STRING, serverSelectionTimeoutMS=5000)
-        # The ismaster command is cheap and does not require auth.
-        client.admin.command('ismaster')
-        print("✅ Successfully connected to MongoDB.")
-        db = client[MONGO_DB_NAME]
-        return db[MONGO_COLLECTION_NAME]
-    except ConnectionFailure as e:
-        print(f"❌ Could not connect to MongoDB: {e}")
-        print("Please ensure your MongoDB instance is running and the connection string is correct.")
-        return None
+# def get_mongo_collection():
+#     """
+#     Establishes a connection to MongoDB and returns the collection object.
+#     Handles connection errors gracefully.
+#     """
+#     try:
+#         client = MongoClient(MONGO_CONNECTION_STRING, serverSelectionTimeoutMS=5000)
+#         # The ismaster command is cheap and does not require auth.
+#         client.admin.command('ismaster')
+#         print("✅ Successfully connected to MongoDB.")
+#         db = client[MONGO_DB_NAME]
+#         return db[MONGO_COLLECTION_NAME]
+#     except ConnectionFailure as e:
+#         print(f"❌ Could not connect to MongoDB: {e}")
+#         print("Please ensure your MongoDB instance is running and the connection string is correct.")
+#         return None
 
 def download_replays(collection, search_user, search_formats, min_rating, max_replays):
     """
