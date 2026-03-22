@@ -10,12 +10,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any # Make sure these imports are at the top
 from poke_env.player import Player, BattleOrder, ForfeitBattleOrder
-from poke_env.environment.abstract_battle import AbstractBattle
-from poke_env.environment.pokemon import Pokemon
-from poke_env.environment.move import Move
-from poke_env.environment.status import Status
-from poke_env.environment.field import Field
-from poke_env.environment.side_condition import SideCondition
+from poke_env.battle.abstract_battle import AbstractBattle
+from poke_env.battle.pokemon import Pokemon
+from poke_env.battle.move import Move
+from poke_env.battle.status import Status
+from poke_env.battle.field import Field
+from poke_env.battle.side_condition import SideCondition
 from gymnasium.spaces import Box, Discrete, Dict
 
 from pokemon_ai.config import settings

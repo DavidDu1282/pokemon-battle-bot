@@ -1,5 +1,5 @@
 import unittest
-from poke_env.environment import PokemonType, Status
+from poke_env.battle import PokemonType, Status
 from poke_env.data.normalize import to_id_str
 
 # Attempt to import from the project structure
@@ -11,7 +11,7 @@ import os
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, project_root)
 
-from pokemon_ai.utils import (
+from pokemon_ai.utils.utils import (
     map_pokemon_form_to_id,
     map_item_to_id,
     map_ability_to_id,

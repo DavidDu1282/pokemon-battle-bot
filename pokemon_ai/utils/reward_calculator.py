@@ -1,9 +1,9 @@
 import logging
-from poke_env.environment.battle import AbstractBattle
-from poke_env.environment.pokemon import Pokemon
-from poke_env.environment.status import Status
-from poke_env.environment.side_condition import SideCondition
-from poke_env.environment.field import Field
+from poke_env.battle.battle import AbstractBattle
+from poke_env.battle.pokemon import Pokemon
+from poke_env.battle.status import Status
+from poke_env.battle.side_condition import SideCondition
+from poke_env.battle.field import Field
 
 from typing import Iterable
 

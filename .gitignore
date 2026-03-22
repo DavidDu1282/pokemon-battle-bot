@@ -1,4 +1,37 @@
-.venv/
-js_helper/node_modules
-logs/
+# Python
 __pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+.venv-win/
+
+# Node
+node_modules/
+
+# Logs
+logs/
+
+# Model checkpoints & weights
+checkpoints/
+*.pt
+*.pth
+
+# Training data & cache
+data/parsed_replays/
+data/bc_cache/
+data/bc_training/
+data/vocab.pkl
+
+# Evaluation artifacts
+artifacts/
+
+# Editor
+.cursor/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

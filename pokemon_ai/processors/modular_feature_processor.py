@@ -20,8 +20,10 @@ class ModularFeatureProcessor(BaseProcessor):
     def __init__(self,
                  d_model: int,
                  entity_name: str,
-                 # Config for CategoricalProcessor component
+                 # Option 1: Provide raw configs to build a new processor
                  categorical_configs: Optional[List[CategoricalFeatureConfig]] = None,
+                 # Option 2: Provide a pre-built, shared processor instance
+                 categorical_processor: Optional[CategoricalProcessor] = None,
                  d_model_categorical: Optional[int] = None,
                  # Config for NumericalProcessor component
                  numerical_keys: Optional[List[str]] = None,
@@ -48,10 +50,18 @@ class ModularFeatureProcessor(BaseProcessor):
 
         self.cat_processor: Optional[CategoricalProcessor] = None
         self.num_processor: Optional[NumericalProcessor] = None
+        self.categorical_configs = categorical_configs # Store for inspection
         
         actual_combined_input_dim = 0
 
-        if categorical_configs:
+        # --- Categorical Processor Setup ---
+        if categorical_processor:
+            # Use the provided shared instance
+            self.cat_processor = categorical_processor
+            self.categorical_configs = self.cat_processor.feature_configs
+            actual_combined_input_dim += d_model_categorical
+        elif categorical_configs:
+            # Build a new instance from configs
             if d_model_categorical is None or d_model_categorical <= 0:
                 raise ValueError(
                     f"If categorical_configs are provided for '{self.entity_name}' {self.__class__.__name__}, d_model_categorical must be a positive integer."
@@ -62,8 +72,7 @@ class ModularFeatureProcessor(BaseProcessor):
             )
             actual_combined_input_dim += d_model_categorical
         elif d_model_categorical is not None:
-            raise ValueError(f"d_model_categorical is set for '{self.entity_name}' {self.__class__.__name__}, but categorical_configs is missing.")
-
+            raise ValueError(f"d_model_categorical is set for '{self.entity_name}' {self.__class__.__name__}, but no categorical config or processor was provided.")
 
         if numerical_keys:
             if d_model_numerical is None or d_model_numerical <= 0:

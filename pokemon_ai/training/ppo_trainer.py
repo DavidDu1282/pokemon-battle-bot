@@ -9,7 +9,7 @@ from typing import Any, Dict, Generator, List, Optional
 from dataclasses import dataclass, field
 
 from pokemon_ai.agents.rl_agent import TransformerRLPlayer
-from poke_env.environment.abstract_battle import AbstractBattle
+from poke_env.battle.abstract_battle import AbstractBattle
 
 logger = logging.getLogger(__name__)
 
@@ -448,7 +448,7 @@ class PokemonRLTrainer:
 # from dataclasses import dataclass
 
 # from .rl_player import TransformerRLPlayer
-# from poke_env.environment.abstract_battle import AbstractBattle
+# from poke_env.battle.abstract_battle import AbstractBattle
 
 # @dataclass
 # class Experience:

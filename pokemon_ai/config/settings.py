@@ -1,10 +1,10 @@
 # pokemon_ai/config/settings.py
 from typing import List
-from poke_env.environment.field import Field
-from poke_env.environment.side_condition import SideCondition
-from poke_env.environment.weather import Weather
-from poke_env.environment.effect import Effect
-from poke_env.environment.status import Status
+from poke_env.battle.field import Field
+from poke_env.battle.side_condition import SideCondition
+from poke_env.battle.weather import Weather
+from poke_env.battle.effect import Effect
+from poke_env.battle.status import Status
 
 import torch
 
@@ -55,18 +55,27 @@ MAX_TEAM_SIZE = 6
 # --- Token Type Mapping (Input Sequence Structure) ---
 # Define how conceptual game elements map to token types for embeddings
 TOKEN_TYPE_MAP = {
-    "padding": 0, # Explicitly include padding type
+    "padding": 0,
     "active_p1": 1,
     "active_p2": 2,
-    "bench_p1_pkmn": 3,
-    "bench_p2_pkmn": 4,
-    "side_p1": 5, # For side conditions etc.
-    "side_p2": 6,
-    "field": 7,   # For weather, terrain
-    "request": 8, # Represents the current action request state
-    "last_move_p1": 9, # Optional: Token for last action
-    "last_move_p2": 10,# Optional: Token for last action
-    # Add more specific types as needed
+    "bench_p1_pkmn_1": 3,
+    "bench_p1_pkmn_2": 4,
+    "bench_p1_pkmn_3": 5,
+    "bench_p1_pkmn_4": 6,
+    "bench_p1_pkmn_5": 7,
+    "bench_p1_pkmn_6": 8,
+    "bench_p2_pkmn_1": 9,
+    "bench_p2_pkmn_2": 10,
+    "bench_p2_pkmn_3": 11,
+    "bench_p2_pkmn_4": 12,
+    "bench_p2_pkmn_5": 13,
+    "bench_p2_pkmn_6": 14,
+    "side_p1": 15,
+    "side_p2": 16,
+    "field": 17,
+    "request": 18,
+    "last_move_p1": 19,
+    "last_move_p2": 20,
 }
 NUM_TOKEN_TYPES = len(TOKEN_TYPE_MAP) # Count includes padding if defined above
 
@@ -383,7 +392,7 @@ RAW_FIELD_ENUM_NAMES = [
     Field.MAGIC_ROOM.name, # If it exists in poke-env Field enums
     Field.WONDER_ROOM.name, # If it exists in poke-env Field enums
     Field.GRAVITY.name,     # If it exists in poke-env Field enums
-    # Add others as they exist in poke_env.environment.Field
+    # Add others as they exist in poke_env.battle.Field
 ]
 
 ALL_RAW_FIELDS_AND_WEATHERS = RAW_WEATHER_ENUM_NAMES + RAW_FIELD_ENUM_NAMES

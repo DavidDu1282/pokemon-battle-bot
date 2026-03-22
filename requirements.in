@@ -1,0 +1,31 @@
+# Top-level dependencies — edit this file, then regenerate the lockfile:
+#   pip install pip-tools
+#   pip-compile requirements.in -o requirements.txt --find-links https://download.pytorch.org/whl/cu128/torch
+
+# Core ML — install from PyTorch CUDA index for GPU support:
+#   pip install torch>=2.6.0 --index-url https://download.pytorch.org/whl/cu128
+torch>=2.6.0
+torchvision
+
+# Pokemon environment
+poke-env>=0.11.0
+gymnasium
+
+# Data / storage
+pymongo
+numpy
+pandas
+pyarrow
+
+# Training utilities
+tqdm
+matplotlib
+tensorboard
+
+# Autoresearch LLM harness (only needed for autoresearch/train.py, not pokemon_train.py)
+# kernels
+# tiktoken
+# rustbpe
+
+# Project package (editable install — installs pokemon_ai + data_processing)
+-e .

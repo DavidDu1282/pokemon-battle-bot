@@ -4,15 +4,21 @@ import logging
 import os
 import torch
 
-from typing import Optional # Ensure Optional is imported for type hints
+from typing import Optional, Dict # Ensure Optional is imported for type hints
+from poke_env.data import GenData
 from poke_env.data.normalize import to_id_str
-from poke_env.environment import PokemonType, Status, Weather, Field, SideCondition, Effect, PokemonGender # For type hinting and enum conversion
+from poke_env.battle import PokemonType, Status, Weather, Field, SideCondition, Effect, PokemonGender # For type hinting and enum conversion
 
 # --- Setup Logging ---
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-logger.setLevel(logging.ERROR)
+# --- GenData Caching ---
+_GEN_DATA_CACHE: Dict[int, GenData] = {gen: GenData.from_gen(gen) for gen in range(1, 10)}
+
+def get_gen_data(gen: int = 9) -> GenData:
+    """Returns cached GenData for a specific generation."""
+    return _GEN_DATA_CACHE.get(gen, _GEN_DATA_CACHE.get(9)) # Default to Gen 9 if invalid
+
 # --- Configuration & Data Loading ---
 
 # Determine the path to the mapping file relative to this config file.
@@ -42,31 +48,30 @@ except json.JSONDecodeError as e:
 def _get_map_size(key, data_map=_POKEMON_DATA_MAPS, include_padding_slot=True):
     """
     Gets the size (length) of a list or dict from the loaded mapping data.
-
-    Args:
-        key (str): The key in the _POKEMON_DATA_MAPS dictionary.
-        data_map (dict): The loaded JSON data.
-        include_padding_slot (bool): If True, assumes the size needed for
-                                     Embedding layers includes index 0 for padding/None.
-                                     If False, returns the raw count of items.
-                                     Set based on how your mapping was generated.
-                                     If your mapping ALREADY includes a None/Pad entry,
-                                     set this to False OR ensure len() is correct.
-                                     *Most common use case for nn.Embedding(N, dim, padding_idx=0)*
-                                     *is that N = actual_items + 1 (for padding). So if your map*
-                                     *only has actual items, set include_padding_slot=pkmn_mapping.jsonTrue.*
-                                     *If your map has an entry for padding, set include_padding_slot=False.*
-                                     ***Let's assume your JSON map ALREADY HAS a padding/None entry***
-                                     ***at index 0 or similar, so we take the direct len().***
-                                     ***Adjust if this assumption is wrong!***
-
-    Returns:
-        int: The size of the corresponding vocabulary.
-
-    Raises:
-        KeyError: If the key is not found in the data map.
-        TypeError: If the data associated with the key is not a list or dict.
     """
+    if key == 'POKEMON_FORMS':
+        # The vocabulary size must accommodate the largest ID from either our custom
+        # mapping or the official Pokedex numbers.
+        
+        # 1. Get max ID from our custom map
+        custom_map = data_map.get('POKEMON_FORMS', {}).get('NAME_TO_IDX', {})
+        max_custom_id = 0
+        if custom_map:
+            # We can't just use len(), as IDs might not be contiguous.
+            # We need to find the highest value in the dictionary.
+            max_custom_id = max(custom_map.values())
+
+        # 2. Get max ID from poke-env's Pokedex
+        pokedex = get_gen_data(9).pokedex
+        max_dex_num = 0
+        if pokedex:
+            for mon_data in pokedex.values():
+                if 'num' in mon_data and mon_data['num'] > 0:
+                     max_dex_num = max(max_dex_num, mon_data['num'])
+        
+        # The vocab size must be 1 greater than the highest possible ID.
+        return max(max_custom_id, max_dex_num) + 1
+
     if key not in data_map:
         logger.error(f"Configuration Error: Key '{key}' not found in {MAPPING_FILE_PATH}")
         raise KeyError(f"Key '{key}' not found in pkmn_mapping.json")
@@ -155,6 +160,8 @@ _EFFECTS_MAP = _POKEMON_DATA_MAPS.get('EFFECTS', {}).get('NAME_TO_IDX', {})
 _SIDE_CONDITIONS_MAP = _POKEMON_DATA_MAPS.get('SIDE_CONDITIONS', {}).get('NAME_TO_IDX', {})
 _FIELDS_AND_WEATHERS_MAP = _POKEMON_DATA_MAPS.get('FIELDS_AND_WEATHERS', {}).get('NAME_TO_IDX', {})
 
+_POKEMON_DETAILS_MAP = _POKEMON_DATA_MAPS.get('POKEMON_DETAILS', {})
+
 UNKNOWN_SPECIES_ID = _POKEMON_FORMS_MAP.get('none', _DEFAULT_UNKNOWN_ID)
 UNKNOWN_ITEM_ID = _ITEMS_MAP.get('none', _DEFAULT_UNKNOWN_ID)
 UNKNOWN_ABILITY_ID = _ABILITIES_MAP.get('none', _DEFAULT_UNKNOWN_ID)
@@ -166,44 +173,77 @@ UNKNOWN_EFFECT_ID = _EFFECTS_MAP.get('none', _DEFAULT_UNKNOWN_ID)
 UNKNOWN_SIDE_CONDITION_ID = _SIDE_CONDITIONS_MAP.get('none', _DEFAULT_UNKNOWN_ID)
 UNKNOWN_FIELD_OR_WEATHER_ID = _FIELDS_AND_WEATHERS_MAP.get('none', _DEFAULT_UNKNOWN_ID)
 
+
+
+# Pokemon whose names contain hyphens but are base species with no forme suffix.
+# Keys are to_id_str-normalized (lowercase, no hyphens/spaces).
+_HYPHENATED_BASE_SPECIES = frozenset({
+    "hooh", "porygonz", "jangmoo", "hakamoo", "kommoo",
+    "wochien", "chienpao", "tinglu", "chiyu",
+})
+
+def split_species_and_form(species_str: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+    """Splits a species string like 'Charizard-Mega-Y' into ('Charizard', 'Mega-Y').
+
+    Handles hyphenated base species (e.g. 'Ho-Oh', 'Porygon-Z') that have no forme.
+    """
+    if not species_str:
+        return None, None
+
+    if to_id_str(species_str) in _HYPHENATED_BASE_SPECIES:
+        return species_str, None
+
+    parts = species_str.split('-', 1)
+    if len(parts) > 1:
+        # This handles cases like "Urshifu-Rapid-Strike" -> ("Urshifu", "Rapid-Strike")
+        return parts[0], parts[1]
+    return species_str, None
+
+def _get_from_map_with_form_fallback(data_map: dict, base_species: str, forme: Optional[str] = None):
+    """
+    Retrieves a value from a map by first trying the full species-forme name,
+    then falling back to just the base species name.
+    """
+    if not base_species:
+        return None
+    
+    species_key = to_id_str(base_species)
+    
+    if forme:
+        full_key = f"{species_key}-{to_id_str(forme)}"
+        if full_key in data_map:
+            logger.info(f"Full key: {full_key} found in data_map")
+            return data_map[full_key]
+    logger.info(f"Base Species: {base_species}, Species key: {species_key}, Forme: {forme}, {data_map.get(species_key)}")
+    # Fallback to base species
+    return data_map.get(species_key)
+
 # --- Mapping Functions ---
 
-def map_pokemon_form_to_id(form_name: Optional[str], forme_name: Optional[str] = None) -> int:
-    """Maps a species name (and optional forme) to its ID using _POKEMON_DATA_MAPS."""
-    if not isinstance(form_name, str) or not form_name:
+def map_pokemon_form_to_id(base_species: Optional[str], forme: Optional[str] = None, gen: int = 9) -> int:
+    """
+    Maps a species name to its ID, prioritizing our custom mapping and falling
+    back to the official Pokedex number if the custom lookup fails.
+    """
+    if not base_species:
         return UNKNOWN_SPECIES_ID
-    
-    normalized_species = to_id_str(form_name)
-    
-    if forme_name:
-        if not isinstance(forme_name, str): # Also guard forme_name
-            # If forme_name is invalid but form_name is valid, search for base form_name
-            if normalized_species in _POKEMON_FORMS_MAP:
-                return _POKEMON_FORMS_MAP[normalized_species]
-            logger.warning(f"Species '{form_name}' (Invalid Forme: '{forme_name}') not found. Normalized base: '{normalized_species}'. Using unknown ID: {UNKNOWN_SPECIES_ID}")
-            return UNKNOWN_SPECIES_ID
-            
-        normalized_forme = to_id_str(forme_name)
-        # Try specific forme first (e.g., "charizard-megay" or "charizardmegay")
-        # The exact format depends on how keys are stored in pkmn_mapping.json
-        # Common patterns: "species-forme", "speciesforme"
-        # Check for "species-forme"
-        full_name_hyphen = f"{normalized_species}-{normalized_forme}"
-        if full_name_hyphen in _POKEMON_FORMS_MAP:
-            return _POKEMON_FORMS_MAP[full_name_hyphen]
-        
-        # Check for "speciesforme" (if different from species-forme due to to_id_str)
-        full_name_concat = to_id_str(f"{form_name}{forme_name}") # Handles cases like "PikachuGmax" becoming "pikachugmax"
-        if full_name_concat != full_name_hyphen and full_name_concat in _POKEMON_FORMS_MAP:
-            return _POKEMON_FORMS_MAP[full_name_concat]
 
+    # 1. Prioritize custom mapping for unique form IDs
+    custom_id = _get_from_map_with_form_fallback(_POKEMON_FORMS_MAP, base_species, forme)
+    if custom_id is not None and custom_id != UNKNOWN_SPECIES_ID:
+        return custom_id
 
-    # Try base species name
-    if normalized_species in _POKEMON_FORMS_MAP:
-        return _POKEMON_FORMS_MAP[normalized_species]
-        
-    logger.warning(f"Species '{form_name}' (Forme: '{forme_name}') not found. Normalized: '{normalized_species}'. Using unknown ID: {UNKNOWN_SPECIES_ID}")
+    # 2. Fallback to official Pokedex number from poke-env
+    gen_data = get_gen_data(gen)
+    pokemon_details = _get_from_map_with_form_fallback(gen_data.pokedex, base_species, forme)
+    if pokemon_details and 'num' in pokemon_details and pokemon_details['num'] > 0:
+        logger.debug(f"'{base_species}' not in custom map. Fell back to Pokedex ID: {pokemon_details['num']}")
+        return pokemon_details['num']
+
+    # 3. If both fail, return unknown
+    logger.warning(f"Species '{base_species}' (Forme: '{forme}') not found in custom map or Pokedex. Using unknown ID.")
     return UNKNOWN_SPECIES_ID
+
 
 def map_item_to_id(item_name: Optional[str]) -> int:
     """Maps an item name to its ID using _POKEMON_DATA_MAPS."""
@@ -212,7 +252,7 @@ def map_item_to_id(item_name: Optional[str]) -> int:
     normalized_item = to_id_str(item_name)
     if normalized_item in _ITEMS_MAP:
         return _ITEMS_MAP[normalized_item]
-    logger.warning(f"Item '{item_name}' (Normalized: '{normalized_item}') not found. Using unknown ID: {UNKNOWN_ITEM_ID}")
+    logger.debug(f"Item '{item_name}' (Normalized: '{normalized_item}') not found. Using unknown ID: {UNKNOWN_ITEM_ID}")
     return UNKNOWN_ITEM_ID
 
 def map_ability_to_id(ability_name: Optional[str]) -> int:
@@ -222,8 +262,29 @@ def map_ability_to_id(ability_name: Optional[str]) -> int:
     normalized_ability = to_id_str(ability_name)
     if normalized_ability in _ABILITIES_MAP:
         return _ABILITIES_MAP[normalized_ability]
-    logger.warning(f"Ability '{ability_name}' (Normalized: '{normalized_ability}') not found. Using unknown ID: {UNKNOWN_ABILITY_ID}")
+    logger.debug(f"Ability '{ability_name}' (Normalized: '{normalized_ability}') not found. Using unknown ID: {UNKNOWN_ABILITY_ID}")
     return UNKNOWN_ABILITY_ID
+
+def get_pokemon_ability(base_species: str, forme: Optional[str], provided_ability: Optional[str], gen: int = 9) -> Optional[str]:
+    """
+    Determines the ability of a Pokemon, defaulting to its primary ability if not specified.
+    """
+    # If an ability is provided by the parser, trust it.
+    if provided_ability:
+        return provided_ability
+
+    # Otherwise, infer from GenData.
+    gen_data = get_gen_data(gen)
+    pokemon_details = _get_from_map_with_form_fallback(gen_data.pokedex, base_species, forme)
+    
+    if pokemon_details:
+        abilities = pokemon_details.get('abilities', {})
+        if abilities:
+            # Default to the first listed ability ('0') if available.
+            return abilities.get('0')
+
+    logger.debug(f"Could not determine ability for {base_species} (Forme: {forme}). No ability will be set.")
+    return None
 
 def map_type_to_id(type_input: Optional[PokemonType | str]) -> int:
     """Maps a PokemonType enum or type name string to its ID using _POKEMON_DATA_MAPS."""
@@ -241,8 +302,45 @@ def map_type_to_id(type_input: Optional[PokemonType | str]) -> int:
     if normalized_type in _TYPES_MAP:
         return _TYPES_MAP[normalized_type]
         
-    logger.warning(f"Type '{type_name_str}' (Normalized: '{normalized_type}') not found. Using unknown ID: {UNKNOWN_TYPE_ID}")
+    logger.debug(f"Type '{type_name_str}' (Normalized: '{normalized_type}') not found. Using unknown ID: {UNKNOWN_TYPE_ID}")
     return UNKNOWN_TYPE_ID
+
+def get_pokemon_types(base_species: str, forme: Optional[str] = None, gen: int = 9) -> tuple[Optional[str], Optional[str]]:
+    """Gets the types of a Pokemon from GenData."""
+    gen_data = get_gen_data(gen)
+    pokemon_details = _get_from_map_with_form_fallback(gen_data.pokedex, base_species, forme)
+
+    if pokemon_details:
+        types = pokemon_details.get("types", [])
+        type1 = types[0].lower() if len(types) > 0 else None
+        type2 = types[1].lower() if len(types) > 1 else None
+        return type1, type2
+        
+    logger.warning(f"Could not find type details for species: {base_species} (Forme: {forme}) in Gen {gen}")
+    return None, None
+
+def get_base_stats(base_species: str, forme: Optional[str] = None, gen: int = 9) -> dict:
+    """Gets the base stats of a Pokemon from GenData."""
+    gen_data = get_gen_data(gen)
+    pokemon_details = _get_from_map_with_form_fallback(gen_data.pokedex, base_species, forme)
+
+    if pokemon_details:
+        return pokemon_details.get("baseStats", {})
+        
+    logger.warning(f"Could not find base stats for species: {base_species} (Forme: {forme}) in Gen {gen}")
+    return {}
+
+def get_move_pp(move_name: str, gen: int = 9) -> int:
+    """Gets the default PP of a move from GenData."""
+    gen_data = get_gen_data(gen)
+    move_id = to_id_str(move_name)
+    move_details = gen_data.moves.get(move_id)
+    
+    if move_details:
+        return move_details.get('pp', 0) * 8 / 5 # competitive PP is usually 8/5 of the base PP due to PP up/PP max
+    
+    logger.debug(f"Could not find PP details for move: {move_name} in Gen {gen}")
+    return 0
 
 def map_status_to_id(status_input: Optional[Status | str]) -> int:
     """Maps a Status enum or status name string to its ID using _POKEMON_DATA_MAPS."""
@@ -261,7 +359,7 @@ def map_status_to_id(status_input: Optional[Status | str]) -> int:
     if normalized_status in _STATUSES_MAP:
         return _STATUSES_MAP[normalized_status]
     
-    logger.warning(f"Status '{status_name_str}' (Normalized: '{normalized_status}') not found. Using unknown ID: {UNKNOWN_STATUS_ID}")
+    logger.debug(f"Status '{status_name_str}' (Normalized: '{normalized_status}') not found. Using unknown ID: {UNKNOWN_STATUS_ID}")
     return UNKNOWN_STATUS_ID
 
 def map_gender_to_id(gender_name: Optional[PokemonGender | str]) -> int:
@@ -292,7 +390,7 @@ def map_gender_to_id(gender_name: Optional[PokemonGender | str]) -> int:
     # For simplicity, we'll rely on to_id_str and direct map lookup.
     # If your map has 'male', 'female', 'neutral', this should work.
 
-    logger.warning(f"Gender '{gender_name}' (Normalized: '{normalized_gender}') not found. Using unknown ID: {UNKNOWN_GENDER_ID}")
+    logger.debug(f"Gender '{gender_name}' (Normalized: '{normalized_gender}') not found. Using unknown ID: {UNKNOWN_GENDER_ID}")
     return UNKNOWN_GENDER_ID
 
 def map_move_to_id(move_name: Optional[str]) -> int:
@@ -302,7 +400,7 @@ def map_move_to_id(move_name: Optional[str]) -> int:
     normalized_move = to_id_str(move_name)
     if normalized_move in _MOVES_MAP:
         return _MOVES_MAP[normalized_move]
-    logger.warning(f"Move '{move_name}' (Normalized: '{normalized_move}') not found. Using unknown ID: {UNKNOWN_MOVE_ID}")
+    logger.debug(f"Move '{move_name}' (Normalized: '{normalized_move}') not found. Using unknown ID: {UNKNOWN_MOVE_ID}")
     return UNKNOWN_MOVE_ID
 
 def map_effect_to_id(effect_name: Optional[str | Effect]) -> int:
@@ -313,7 +411,7 @@ def map_effect_to_id(effect_name: Optional[str | Effect]) -> int:
     
     effect_name_str: str
     if not isinstance(effect_name, str):
-        # If it's an enum (like poke_env.environment.Effect)
+        # If it's an enum (like poke_env.battle.Effect)
         effect_name_str = effect_name.name # Or effect_name.value, depending on enum
     else:
         effect_name_str = effect_name
@@ -321,7 +419,8 @@ def map_effect_to_id(effect_name: Optional[str | Effect]) -> int:
     normalized_effect = to_id_str(effect_name_str)
     if normalized_effect in _EFFECTS_MAP:
         return _EFFECTS_MAP[normalized_effect]
-    logger.warning(f"Effect '{effect_name_str}' (Normalized: '{normalized_effect}') not found. Using unknown ID: {UNKNOWN_EFFECT_ID}")
+    
+    logger.debug(f"Effect '{effect_name_str}' (Normalized: '{normalized_effect}') not found. Using unknown ID: {UNKNOWN_EFFECT_ID}")
     return UNKNOWN_EFFECT_ID
 
 def map_side_condition_to_id(sc_name: Optional[str | SideCondition]) -> int:
@@ -332,7 +431,7 @@ def map_side_condition_to_id(sc_name: Optional[str | SideCondition]) -> int:
 
     sc_name_str: str
     if not isinstance(sc_name, str):
-        # If it's an enum (like poke_env.environment.SideCondition)
+        # If it's an enum (like poke_env.battle.SideCondition)
         sc_name_str = sc_name.name 
     else:
         sc_name_str = sc_name
@@ -340,8 +439,10 @@ def map_side_condition_to_id(sc_name: Optional[str | SideCondition]) -> int:
     normalized_sc = to_id_str(sc_name_str)
     if normalized_sc in _SIDE_CONDITIONS_MAP:
         return _SIDE_CONDITIONS_MAP[normalized_sc]
-    logger.warning(f"Side Condition '{sc_name_str}' (Normalized: '{normalized_sc}') not found. Using unknown ID: {UNKNOWN_SIDE_CONDITION_ID}")
+
+    logger.debug(f"Side Condition '{sc_name_str}' (Normalized: '{normalized_sc}') not found. Using unknown ID.")
     return UNKNOWN_SIDE_CONDITION_ID
+
 
 def map_field_or_weather_to_id(effect_input: Optional[Weather | Field | str]) -> int:
     """Maps a Weather or Field enum, or an effect name string, to its ID 
@@ -364,7 +465,7 @@ def map_field_or_weather_to_id(effect_input: Optional[Weather | Field | str]) ->
     if normalized_effect_name in _FIELDS_AND_WEATHERS_MAP:
         return _FIELDS_AND_WEATHERS_MAP[normalized_effect_name]
     
-    logger.warning(f"Field/Weather Effect '{effect_name_str}' (Normalized: '{normalized_effect_name}') not found in _FIELDS_AND_WEATHERS_MAP. Using unknown ID: {UNKNOWN_FIELD_OR_WEATHER_ID}")
+    logger.debug(f"Field/Weather '{effect_name_str}' (Normalized: '{normalized_effect}') not found. Using unknown ID.")
     return UNKNOWN_FIELD_OR_WEATHER_ID
 
 def convert_features_to_tensors(features, device):

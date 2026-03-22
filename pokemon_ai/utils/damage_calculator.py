@@ -4,15 +4,15 @@
 import math
 from typing import Dict, List, Optional, Tuple
 from poke_env.data import GenData
-from poke_env.environment import Pokemon, Move, MoveCategory, Status, PokemonType, Weather, Field, SideCondition, Battle
+from poke_env.battle import Pokemon, Move, MoveCategory, Status, PokemonType, Weather, Field, SideCondition, Battle
 from poke_env.data.normalize import to_id_str
+from pokemon_ai.utils.utils import get_gen_data, get_base_stats
+import logging
+
+logger = logging.getLogger(__name__)
 
 class damage_calculator:
     def __init__(self):
-
-        self._GEN_DATA = []
-        for gen in range(1, 10):
-            self._GEN_DATA.append(GenData.from_gen(gen))
         self.STAB_BONUS = 1.5
 
     def get_damage_features(self, battle: Battle, is_player: bool = True) -> Dict[str, float]:
@@ -22,31 +22,31 @@ class damage_calculator:
         """
         damage_features = {}
         
-        # Get the active Pokémon
-        active_pokemon = battle.active_pokemon if is_player else battle.opponent_active_pokemon
-        
-        # Calculate damage to each revealed opponent Pokémon
-        opponent_pokemon = []
-        if not is_player:
-            if battle.active_pokemon and battle.active_pokemon.species:  # Check if revealed
-                opponent_pokemon.append(battle.active_pokemon)
-            # Only add team members that have been revealed
-            for pokemon in battle.team.values():
-                if pokemon and pokemon.species:  # Check if revealed
-                    opponent_pokemon.append(pokemon)
+        # Get the active Pokémon and the list of moves to consider
+        if is_player:
+            active_pokemon = battle.active_pokemon
+            # For the player, only calculate for moves that are actually available
+            moves_to_consider = battle.available_moves
         else:
-            if battle.opponent_active_pokemon and battle.opponent_active_pokemon.species:  # Check if revealed
-                opponent_pokemon.append(battle.opponent_active_pokemon)
-            # Only add team members that have been revealed
-            for pokemon in battle.opponent_team.values():
-                if pokemon and pokemon.species:  # Check if revealed
-                    opponent_pokemon.append(pokemon)
+            active_pokemon = battle.opponent_active_pokemon
+            # For the opponent, we assume all their known moves are available
+            moves_to_consider = list(active_pokemon.moves.values()) if active_pokemon else []
+
+        if not active_pokemon:
+            return {}
         
-        for i, defender in enumerate(opponent_pokemon):
+        logger.debug(f"Calculating damage for {'player' if is_player else 'opponent'}'s {active_pokemon.species}.")
+        logger.debug(f"Moves to consider: {[move.id for move in moves_to_consider]}")
+
+        # Get the list of revealed opponent Pokemon to calculate damage against
+        opponent_team = battle.opponent_team if is_player else battle.team
+        revealed_opponents = [p for p in opponent_team.values() if p and p.species]
+
+        for i, defender in enumerate(revealed_opponents):
             if defender is None:
                 continue
             
-            for j, move in enumerate(active_pokemon.moves.values()):
+            for j, move in enumerate(moves_to_consider):
                 # max_raw, avg_raw, max_percent, avg_percent = self.calculate_damage_to_target(active_pokemon, defender, battle)
                 avg_raw, avg_percent = self.estimate_move_damage(move, active_pokemon, defender, battle)
 
@@ -55,10 +55,11 @@ class damage_calculator:
                 damage_features[f"damage_to_opponent_{i}_with_move_{j}_avg_raw"] = avg_raw
                 # damage_features[f"damage_to_opponent_{i}_max_percent"] = max_percent
                 damage_features[f"damage_to_opponent_{i}_with_move_{j}_avg_percent"] = avg_percent
+                logger.debug(f"  - Move '{move.id}' vs {defender.species}: {avg_percent:.2f}% ({avg_raw:.2f} raw)")
         
         return damage_features
 
-    def _get_stat_with_boosts(self, pokemon: Pokemon, stat_name: str, gen_data: GenData) -> float:
+    def _get_stat_with_boosts(self, pokemon: Pokemon, stat_name: str, gen: int) -> float:
         """
         Calculates a Pokemon's stat value including boosts.
         - Uses current stat from pokemon.stats if available (assumed to be post-level/IV/EV/Nature calc).
@@ -69,21 +70,8 @@ class damage_calculator:
         if current_stat_val is not None and current_stat_val > 0:
             return current_stat_val
         
-        base_stat_val: Optional[int] = None
+        base_stat_val: Optional[int] = get_base_stats(pokemon.species, gen=gen).get(stat_name)
         stat_value_pre_boost: Optional[float] = None
-
-        species_id = to_id_str(pokemon.species)
-
-        # Attempt to get base stat from Pokedex
-        if species_id in gen_data.pokedex:
-            base_stat_val = gen_data.pokedex[species_id]['baseStats'].get(stat_name)
-        else:
-            # Fallback for species not in pokedex (e.g. custom games, "missingno")
-            # Try to see if the species string itself is a key
-            if pokemon.species in gen_data.pokedex: # Handles cases where pokemon.species might already be an ID
-                base_stat_val = gen_data.pokedex[pokemon.species]['baseStats'].get(stat_name)
-            else:
-                print(f"Warning: Species '{pokemon.species}' (id: '{species_id}') not found in Pokedex for stat '{stat_name}'.")
 
         # Determine the stat value before applying in-battle boosts
         if base_stat_val is not None and base_stat_val > 0:
@@ -100,7 +88,7 @@ class damage_calculator:
                 ev = 0.0   # Assume 0 EVs (floor(EV/4) will be 0)
 
                 if stat_name == "hp":
-                    if species_id == "shedinja":
+                    if pokemon.species == "shedinja":
                         stat_value_pre_boost = 1.0
                     else:
                         # Formula: floor(((2 * Base + IV + floor(EV / 4)) * Level / 100) + Level + 10)
@@ -162,11 +150,11 @@ class damage_calculator:
         defense_stat_val: float
 
         if move.category == MoveCategory.PHYSICAL:
-            attack_stat_val = self._get_stat_with_boosts(user, 'atk', self._GEN_DATA[battle.gen - 1])
-            defense_stat_val = self._get_stat_with_boosts(target, 'def', self._GEN_DATA[battle.gen - 1])
+            attack_stat_val = self._get_stat_with_boosts(user, 'atk', battle.gen)
+            defense_stat_val = self._get_stat_with_boosts(target, 'def', battle.gen)
         elif move.category == MoveCategory.SPECIAL:
-            attack_stat_val = self._get_stat_with_boosts(user, 'spa', self._GEN_DATA[battle.gen - 1])
-            defense_stat_val = self._get_stat_with_boosts(target, 'spd', self._GEN_DATA[battle.gen - 1])
+            attack_stat_val = self._get_stat_with_boosts(user, 'spa', battle.gen)
+            defense_stat_val = self._get_stat_with_boosts(target, 'spd', battle.gen)
         else:
             return 0.0, 0.0
 
@@ -236,7 +224,7 @@ class damage_calculator:
                 damage *= 0.5
                 
         raw_dmg = max(0.0, damage)
-        pct_dmg = raw_dmg / self._get_stat_with_boosts(target, 'hp', self._GEN_DATA[battle.gen - 1])
+        pct_dmg = raw_dmg / self._get_stat_with_boosts(target, 'hp', battle.gen)
         # print(raw_dmg, pct_dmg)
         return raw_dmg, pct_dmg
     

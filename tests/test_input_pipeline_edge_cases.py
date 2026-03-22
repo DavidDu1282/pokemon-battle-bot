@@ -1,10 +1,10 @@
 import pytest
 import torch
 from unittest.mock import Mock, patch
-from poke_env.environment.battle import Battle
-from poke_env.environment.pokemon import Pokemon
-from poke_env.environment.status import Status
-from poke_env.environment.effect import Effect
+from poke_env.battle.battle import Battle
+from poke_env.battle.pokemon import Pokemon
+from poke_env.battle.status import Status
+from poke_env.battle.effect import Effect
 
 from pokemon_aipokemon_ai.utils.input_processor import GameStateInputProcessor
 from pokemon_ai import config

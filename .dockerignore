@@ -1,0 +1,48 @@
+# Git
+.git/
+.gitignore
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv-win/
+env/
+venv/
+
+# Node
+node_modules/
+
+# Model checkpoints & weights
+checkpoints/
+*.pt
+*.pth
+
+# Training data & cache (mounted at runtime or generated)
+data/
+
+# Evaluation artifacts & logs
+artifacts/
+logs/
+
+# Editor & OS
+.vscode/
+.cursor/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Claude / project meta
+.claude/
+autoresearch/
+docs/

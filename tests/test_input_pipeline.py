@@ -2,12 +2,12 @@ import pytest
 import torch
 import numpy as np
 from unittest.mock import Mock, patch
-from poke_env.environment.battle import Battle
-from poke_env.environment.pokemon import Pokemon
-from poke_env.environment.side_condition import SideCondition
-from poke_env.environment.field import Field
-from poke_env.environment.weather import Weather
-from poke_env.environment.status import Status
+from poke_env.battle.battle import Battle
+from poke_env.battle.pokemon import Pokemon
+from poke_env.battle.side_condition import SideCondition
+from poke_env.battle.field import Field
+from poke_env.battle.weather import Weather
+from poke_env.battle.status import Status
 
 from pokemon_aipokemon_ai.utils.input_processor import GameStateInputProcessor
 from pokemon_ai import config

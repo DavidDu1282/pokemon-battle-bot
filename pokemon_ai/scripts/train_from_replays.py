@@ -12,8 +12,8 @@ from pathlib import Path
 from datetime import datetime
 
 from poke_env.player import Player, BattleOrder
-from poke_env.environment.abstract_battle import AbstractBattle
-from poke_env.environment.move import Move
+from poke_env.battle.abstract_battle import AbstractBattle
+from poke_env.battle.move import Move
 from poke_env.ps_client.server_configuration import ServerConfiguration
 
 from pokemon_ai.agents.rl_agent import TransformerRLPlayer

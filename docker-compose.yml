@@ -1,0 +1,57 @@
+services:
+  pokemon-bot:
+    build: .
+    container_name: pokemon-battle-bot
+    volumes:
+      - .:/app
+      - ./logs:/app/logs
+      - ./checkpoints:/app/checkpoints
+      - ./artifacts:/app/artifacts
+      - ./data:/app/data
+    environment:
+      - PYTHONPATH=/app
+      - PYTHONUNBUFFERED=1
+      - NVIDIA_VISIBLE_DEVICES=all
+      - MONGODB_HOST=mongodb
+    depends_on:
+      - mongodb
+    networks:
+      - pokemon-network
+    stdin_open: true
+    tty: true
+    # Fix SHMEM allocation for PyTorch
+    ipc: host
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    shm_size: 2gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [ gpu ]
+
+  mongodb:
+    image: mongo:7.0
+    container_name: pokemon-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password123
+      MONGO_INITDB_DATABASE: pokemon_battles
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongo-init:/docker-entrypoint-initdb.d
+    networks:
+      - pokemon-network
+
+networks:
+  pokemon-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:

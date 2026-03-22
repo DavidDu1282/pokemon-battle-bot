@@ -10,7 +10,7 @@ requires-python = ">=3.8" # Or your minimum version
 
 [tool.setuptools.packages.find]
 where = ["."] # Or ["src"] if you use a src layout
-include = ["pokemon_ai*"]
+include = ["pokemon_ai*", "data_processing*"]
 # exclude = ["tests*"] # Optional: exclude tests from installed package
 
 [tool.setuptools.package-data]

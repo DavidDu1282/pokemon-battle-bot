@@ -1,25 +1,26 @@
 # pokemon_ai/utils/input_pipeline.py
 import torch
 import torch.nn as nn
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Tuple, Optional, Union
 
-from poke_env.environment.battle import Battle
-from poke_env.environment.pokemon import Pokemon
-from poke_env.environment.status import Status
-from poke_env.environment.field import Field
-from poke_env.environment.weather import Weather
-from poke_env.environment.side_condition import SideCondition as PokeEnvSideCondition
-from poke_env.environment.effect import Effect
+from poke_env.battle.battle import Battle
+from poke_env.battle.pokemon import Pokemon
+from poke_env.battle.status import Status
+from poke_env.battle.field import Field
+from poke_env.battle.weather import Weather
+from poke_env.battle.side_condition import SideCondition as PokeEnvSideCondition
+from poke_env.battle.effect import Effect
 
 # Import components from other modules within the package
 from pokemon_ai.utils.features_extractor import _extract_structured_features
+from pokemon_ai.utils.features_extractor import extract_features_unified
 from pokemon_ai.utils.damage_calculator import damage_calculator
 from pokemon_ai.processors.modular_feature_processor import ModularFeatureProcessor
 from pokemon_ai.processors.padding_processor import PaddingProcessor
 from pokemon_ai.models.positional_encoding import PositionalEncoding
 from pokemon_ai.utils import utils
 from pokemon_ai.config import settings
-
+from pokemon_ai.processors.categorical_processor import CategoricalProcessor
 
 
 class GameStateInputProcessor(nn.Module):
@@ -53,10 +54,18 @@ class GameStateInputProcessor(nn.Module):
             )
         d_model_pokemon_categorical = sum(cfg['embedding_dim'] for cfg in pokemon_categorical_configs)
 
+        # Create a single, shared CategoricalProcessor for all Pokemon-related entities.
+        # This is crucial for efficiency, as it prevents duplicating massive embedding tables.
+        shared_pokemon_cat_processor = CategoricalProcessor(
+            d_model=d_model_pokemon_categorical,
+            feature_configs=pokemon_categorical_configs
+        )
+
         self.active_pokemon_processor = ModularFeatureProcessor(
             d_model=settings.D_MODEL, # This is the *final* d_model for this processor's output token
             entity_name="PlayerActivePokemon",
-            categorical_configs=pokemon_categorical_configs,
+            # Pass the shared processor instead of the raw config.
+            categorical_processor=shared_pokemon_cat_processor,
             d_model_categorical=d_model_pokemon_categorical, # Output dim of CategoricalProcessor
             numerical_keys=settings.ACTIVE_POKEMON_NUMERICAL_FEATURE_KEYS,
             d_model_numerical=settings.NUMERICAL_INTERMEDIATE_DIM # Output dim of NumericalProcessor
@@ -64,7 +73,7 @@ class GameStateInputProcessor(nn.Module):
         self.opponent_active_pokemon_processor = ModularFeatureProcessor(
             d_model=settings.D_MODEL, 
             entity_name="OpponentActivePokemon",
-            categorical_configs=pokemon_categorical_configs,
+            categorical_processor=shared_pokemon_cat_processor,
             d_model_categorical=d_model_pokemon_categorical,
             numerical_keys=settings.ACTIVE_POKEMON_NUMERICAL_FEATURE_KEYS,
             d_model_numerical=settings.NUMERICAL_INTERMEDIATE_DIM
@@ -74,7 +83,7 @@ class GameStateInputProcessor(nn.Module):
         self.bench_pokemon_processor = ModularFeatureProcessor(
             d_model=settings.D_MODEL, 
             entity_name="PlayerBenchPokemon",
-            categorical_configs=pokemon_categorical_configs,
+            categorical_processor=shared_pokemon_cat_processor,
             d_model_categorical=d_model_pokemon_categorical,
             numerical_keys=settings.BENCH_POKEMON_NUMERICAL_FEATURE_KEYS,
             d_model_numerical=settings.NUMERICAL_INTERMEDIATE_DIM
@@ -82,7 +91,7 @@ class GameStateInputProcessor(nn.Module):
         self.opponent_bench_pokemon_processor = ModularFeatureProcessor(
             d_model=settings.D_MODEL, 
             entity_name="OpponentBenchPokemon",
-            categorical_configs=pokemon_categorical_configs,
+            categorical_processor=shared_pokemon_cat_processor,
             d_model_categorical=d_model_pokemon_categorical,
             numerical_keys=settings.BENCH_POKEMON_NUMERICAL_FEATURE_KEYS,
             d_model_numerical=settings.NUMERICAL_INTERMEDIATE_DIM
@@ -199,11 +208,22 @@ class GameStateInputProcessor(nn.Module):
         return structure
 
 
-    def forward(self, battle: Battle, device: Optional[torch.device]=None) -> torch.Tensor:
+    def forward(self, source: Union[Battle, Dict[str, Any]], device: Optional[torch.device]=None) -> torch.Tensor:
+        """
+        Process either a Battle object or structured feature dictionary.
+        
+        Args:
+            source: Either a poke-env Battle object or a structured feature dictionary
+            device: Device to place tensors on
+            
+        Returns:
+            Processed tensor sequence ready for transformer input
+        """
         if device is None:
             device = next(self.parameters()).device if len(list(self.parameters())) > 0 else torch.device('cpu')
 
-        extracted_structured_features = _extract_structured_features(battle, self.dmg_calc)
+        # Use unified feature extraction for both Battle objects and parsed data
+        extracted_structured_features = extract_features_unified(source, self.dmg_calc)
 
         processed_tokens: List[torch.Tensor] = []
         for token_type_name, count in self.token_structure:

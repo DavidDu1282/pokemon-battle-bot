@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(source .venv-win/Scripts/activate)",
+      "Bash(python -c \"from pokemon_ai.utils.utils import get_move_pp; print\\(''OK''\\)\")",
+      "Bash(python autoresearch/pokemon_prepare.py)",
+      "Bash(docker-compose run --rm pokemon-bot python -c \"import poke_env; print\\(poke_env.__version__\\)\")",
+      "Bash(docker-compose build pokemon-bot)",
+      "Bash(grep -E \"\\\\.\\(pt|pth\\)$|^checkpoints/|^artifacts/|^data/parsed_replays/|^data/bc_cache/|^data/bc_training/|data/vocab\\\\.pkl|^pokemon_ai\\\\.egg-info/|^\\\\.cursor/\")"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//d/AI/Pokemon_battle_bot/pokemon_ai/config/**)",
+      "Read(//d/AI/Pokemon_battle_bot/pokemon_ai/processors/**)",
+      "Read(//d/AI/Pokemon_battle_bot/pokemon_ai/utils/**)",
+      "Read(//d/AI/Pokemon_battle_bot/pokemon_ai/scripts/**)",
+      "Read(//d/AI/Pokemon_battle_bot/pokemon_ai/models/**)"
+    ]
+  }
+}
