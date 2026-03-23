@@ -68,7 +68,7 @@ class PokemonBC(nn.Module):
 # Hyperparameters — edit freely
 # ---------------------------------------------------------------------------
 
-N_LAYERS     = 6
+N_LAYERS     = 8
 N_HEAD       = 8
 DIM_FF       = 1024
 DROPOUT      = 0.5
