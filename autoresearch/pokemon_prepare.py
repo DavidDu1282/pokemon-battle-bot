@@ -13,12 +13,14 @@ import json
 import os
 import sys
 import time
+import threading
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from torch.utils.data import Dataset, DataLoader
+import random
+from torch.utils.data import Dataset, DataLoader, IterableDataset
 
 # Make pokemon_ai importable — lazy, only triggered when build_cache() runs
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +30,7 @@ sys.path.insert(0, str(_PROJECT_ROOT))
 # Public constants (imported by pokemon_train.py)
 # ---------------------------------------------------------------------------
 
-TIME_BUDGET = 1800           # 30 minutes
+TIME_BUDGET = 1500           # 25 minutes
 NUM_SLOTS = 9                # 4 moves + 5 switches; fixed forever
 GIMMICK_ACTIONS = ["none"]   # Extend here: append "tera", "dynamax", "zmove", etc.
                               # Then update _action_to_gimmick(), rebuild cache, fine-tune.
@@ -42,7 +44,7 @@ CACHE_DIR = Path(
         str(Path(__file__).resolve().parent.parent / "data" / "bc_cache"),
     )
 )
-SHARD_SIZE = 50_000
+SHARD_SIZE = 5_000
 
 # ---------------------------------------------------------------------------
 # Action encoding
@@ -104,19 +106,42 @@ from autoresearch.pokemon_worker import parse_doc_batch as _parse_doc_batch
 # Cache build (runs in main project venv only)
 # ---------------------------------------------------------------------------
 
-def build_cache(force: bool = False) -> None:
+def build_cache(force: bool = False, limit: int = 0) -> None:
     """
     Convert all MongoDB replays to pre-computed bfloat16 state tensors.
     Writes sharded .pt files to CACHE_DIR.
 
     Must be run in the main project venv (poke-env required).
+    Supports resume: re-run after an interrupted run to continue from the last shard.
     """
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     meta_path = CACHE_DIR / "meta.json"
+    progress_path = CACHE_DIR / "progress.json"
 
-    if not force and meta_path.exists():
-        print(f"Cache already exists at {CACHE_DIR}. Pass --force to rebuild.")
-        return
+    # if not force and meta_path.exists():
+    #     print(f"Cache already exists at {CACHE_DIR}. Pass --force to rebuild.")
+    #     return
+
+    # Resume detection: find existing shards and completed batch indices
+    existing_shards = sorted(CACHE_DIR.glob("shard_*.pt"))
+    completed_batch_indices: set[int] = set()
+
+    if existing_shards and not force:
+        shard_idx = len(existing_shards)
+        total_written = shard_idx * SHARD_SIZE  # approximate; used for logging only
+        if progress_path.exists():
+            prog = json.loads(progress_path.read_text())
+            completed_batch_indices = set(prog.get("completed_batches", []))
+        print(f"Resuming: found {shard_idx} existing shards (~{total_written} samples), "
+              f"{len(completed_batch_indices)} completed batches.")
+    else:
+        if force:
+            for s in existing_shards:
+                s.unlink()
+            if progress_path.exists():
+                progress_path.unlink()
+        shard_idx = 0
+        total_written = 0
 
     from data_processing.replay_downloader.utils import get_mongo_collection
     from pokemon_ai.processors.input_processor import GameStateInputProcessor
@@ -125,11 +150,14 @@ def build_cache(force: bool = False) -> None:
     if collection is None:
         raise ConnectionError("Failed to connect to MongoDB.")
 
-    docs = list(collection.find({"log": {"$exists": True, "$ne": None}}))
+    docs = list(collection.find({"log": {"$exists": True, "$ne": None}, "rating": {"$gte": 1500}}))
     print(f"Found {len(docs)} replay documents in MongoDB.")
+    if limit > 0:
+        docs = docs[:limit]
+        print(f"Limiting to {limit} replays (--limit).")
 
     # Workers do pure-Python parsing only (no torch), so we can use all cores safely.
-    # Tensor inference happens in the main process on a single shared model instance.
+    # Inference runs on GPU with process_batch (batch-64): GPU wins over CPU here.
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     processor = GameStateInputProcessor(d_model=D_MODEL, max_seq_len=SEQ_LEN).to(device)
     processor.train(False)
@@ -140,16 +168,66 @@ def build_cache(force: bool = False) -> None:
         [doc["log"] for doc in docs[i:i + batch_size]]
         for i in range(0, len(docs), batch_size)
     ]
-    print(f"Parsing in {len(batches)} batches of {batch_size} across {n_workers} workers "
+    remaining_batches = [(i, b) for i, b in enumerate(batches) if i not in completed_batch_indices]
+    n_skipped_batches = len(batches) - len(remaining_batches)
+    print(f"Parsing {len(remaining_batches)}/{len(batches)} batches "
+          f"({n_skipped_batches} already completed) across {n_workers} workers "
           f"(inference on {device} in main process)...")
 
-    shard_idx = 0
+    INFER_BATCH = 64  # state dicts to process in one processor.process_batch() call
+
     buf_states, buf_slots, buf_gimmicks = [], [], []
-    total_written = 0
     skip_totals = {"parse_error": 0, "to_dict_error": 0, "slot_not_found": 0, "processor_error": 0}
     skip_examples = {}
-    replays_done = 0
+    replays_done = n_skipped_batches * batch_size
     t0 = time.time()
+
+    # Accumulation buffer for batched inference
+    infer_states, infer_slots, infer_gimmicks = [], [], []
+
+    first_sample_logged = [False]
+
+    def _flush_infer_buf():
+        """Run process_batch on the accumulated state dicts, then drain into buf_*."""
+        if not infer_states:
+            return
+        try:
+            with torch.inference_mode():
+                batch_tensors, valid_indices, extract_err = processor.process_batch(infer_states, device=device)
+            n_failed = len(infer_states) - len(valid_indices)
+            if n_failed > 0:
+                skip_totals["processor_error"] += n_failed
+                if extract_err and "processor_error" not in skip_examples:
+                    skip_examples["processor_error"] = f"[extract] {extract_err}"
+                    print(f"  [PROC ERROR sample] {extract_err}", flush=True)
+            for out_idx, src_idx in enumerate(valid_indices):
+                buf_states.append(batch_tensors[out_idx].bfloat16().cpu())
+                buf_slots.append(infer_slots[src_idx])
+                buf_gimmicks.append(infer_gimmicks[src_idx])
+                if not first_sample_logged[0]:
+                    state = infer_states[src_idx]
+                    slot = infer_slots[src_idx]
+                    active_moves = []
+                    for poke in (state.get("p1_state") or {}).get("team", {}).values():
+                        if poke.get("active"):
+                            active_moves = poke.get("moves", [])
+                            break
+                    print(f"  [SAMPLE] slot={slot} active_moves={active_moves} tensor_shape={tuple(batch_tensors[out_idx].shape)}")
+                    first_sample_logged[0] = True
+                if len(buf_states) >= SHARD_SIZE:
+                    _flush_shard()
+        except Exception as e:
+            skip_totals["processor_error"] += len(infer_states)
+            import traceback
+            tb = traceback.format_exc()
+            if "processor_error" not in skip_examples:
+                skip_examples["processor_error"] = f"{type(e).__name__}: {e}\n{tb[-400:]}"
+            # Always print the first batch-level failure immediately so we don't have to wait
+            print(f"  [ERROR] process_batch failed: {type(e).__name__}: {e}\n{tb[-400:]}", flush=True)
+        finally:
+            infer_states.clear()
+            infer_slots.clear()
+            infer_gimmicks.clear()
 
     def _flush_shard():
         nonlocal shard_idx, total_written
@@ -167,10 +245,13 @@ def build_cache(force: bool = False) -> None:
         buf_states.clear(); buf_slots.clear(); buf_gimmicks.clear()
 
     with ProcessPoolExecutor(max_workers=n_workers) as executor:
-        futures = {executor.submit(_parse_doc_batch, batch): len(batch) for batch in batches}
+        futures = {
+            executor.submit(_parse_doc_batch, batch): (batch_i, len(batch))
+            for batch_i, batch in remaining_batches
+        }
 
         for future in as_completed(futures):
-            n_docs = futures[future]
+            batch_i, n_docs = futures[future]
             replays_done += n_docs
             try:
                 pairs, skips, examples = future.result()
@@ -185,19 +266,14 @@ def build_cache(force: bool = False) -> None:
                         skip_examples[k] = v
 
                 for state_dict, slot, gimmick in pairs:
-                    try:
-                        with torch.no_grad():
-                            tensor = processor(state_dict, device=device)
-                        buf_states.append(tensor.squeeze(0).bfloat16().cpu())
-                        buf_slots.append(slot)
-                        buf_gimmicks.append(gimmick)
-                        if len(buf_states) >= SHARD_SIZE:
-                            _flush_shard()
-                    except Exception as e:
-                        skip_totals["processor_error"] += 1
-                        if "processor_error" not in skip_examples:
-                            import traceback
-                            skip_examples["processor_error"] = f"{type(e).__name__}: {e}\n{traceback.format_exc()[-300:]}"
+                    infer_states.append(state_dict)
+                    infer_slots.append(slot)
+                    infer_gimmicks.append(gimmick)
+                    if len(infer_states) >= INFER_BATCH:
+                        _flush_infer_buf()
+
+            completed_batch_indices.add(batch_i)
+            progress_path.write_text(json.dumps({"completed_batches": sorted(completed_batch_indices)}))
 
             total_skipped = sum(skip_totals.values())
             elapsed = time.time() - t0
@@ -208,7 +284,8 @@ def build_cache(force: bool = False) -> None:
                   f"slot={skip_totals['slot_not_found']} proc={skip_totals['processor_error']}) | "
                   f"{elapsed:.0f}s")
 
-    _flush_shard()  # final partial shard
+    _flush_infer_buf()  # drain any remaining state dicts
+    _flush_shard()      # final partial shard
 
     meta = {
         "num_shards": shard_idx,
@@ -219,6 +296,8 @@ def build_cache(force: bool = False) -> None:
         "num_gimmicks": NUM_GIMMICKS,
     }
     meta_path.write_text(json.dumps(meta, indent=2))
+    if progress_path.exists():
+        progress_path.unlink()
     total_skipped = sum(skip_totals.values())
     print(f"\nDone. {total_written} samples in {shard_idx} shards. {total_skipped} total skipped.")
     print(f"  Skip breakdown: {skip_totals}")
@@ -233,26 +312,76 @@ def build_cache(force: bool = False) -> None:
 # ---------------------------------------------------------------------------
 
 class _PokemonDataset(Dataset):
-    """All shards pre-loaded into RAM for O(1) shuffled access."""
+    """Single shard loaded into RAM."""
 
     def __init__(self, states: torch.Tensor, slots: torch.Tensor, gimmicks: torch.Tensor):
-        self.states = states      # [N, SEQ_LEN, D_MODEL] bfloat16
-        self.slots = slots        # [N] long
-        self.gimmicks = gimmicks  # [N] long
+        self.states = states
+        self.slots = slots
+        self.gimmicks = gimmicks
 
     def __len__(self):
         return len(self.slots)
 
     def __getitem__(self, idx):
-        return (
-            self.states[idx].float(),  # bfloat16 → float32 at access time
-            self.slots[idx],
-            self.gimmicks[idx],
-        )
+        return self.states[idx].float(), self.slots[idx], self.gimmicks[idx]
+
+
+class _ShardedIterableDataset(IterableDataset):
+    """Streams shards one at a time, shuffling shard order and within each shard.
+
+    Keeps only one shard in RAM at a time, so memory usage is ~shard_size not total.
+    """
+
+    def __init__(self, shard_paths: list):
+        self.shard_paths = shard_paths
+
+    def __iter__(self):
+        paths = list(self.shard_paths)
+        random.shuffle(paths)
+        if not paths:
+            return
+
+        # Prefetch: load next shard in a background thread while yielding current,
+        # so SSD IO overlaps with GPU compute instead of stalling after each shard.
+        next_shard = [None]
+        load_err   = [None]
+
+        def _load(path):
+            try:
+                next_shard[0] = torch.load(path, weights_only=True)
+            except Exception as e:
+                load_err[0] = e
+
+        t = threading.Thread(target=_load, args=(paths[0],), daemon=True)
+        t.start()
+
+        for i, path in enumerate(paths):
+            t.join()
+            if load_err[0]:
+                raise load_err[0]
+            shard = next_shard[0]
+            next_shard[0] = None
+
+            # Kick off the next shard load immediately while we yield current
+            if i + 1 < len(paths):
+                load_err[0] = None
+                t = threading.Thread(target=_load, args=(paths[i + 1],), daemon=True)
+                t.start()
+
+            states   = shard["states"]
+            slots    = shard["slots"]
+            gimmicks = shard["gimmicks"]
+            perm = torch.randperm(len(slots))
+            for j in perm:
+                yield states[j].float(), slots[j], gimmicks[j]
 
 
 def get_loaders(batch_size: int = 256, val_frac: float = 0.1):
-    """Loads all shards, splits train/val, returns (train_loader, val_loader)."""
+    """Returns (train_loader, val_loader).
+
+    Train: streams shards one at a time — O(shard) RAM, not O(total).
+    Val:   loads the last ceil(val_frac * num_shards) shards into RAM for stable eval.
+    """
     meta_path = CACHE_DIR / "meta.json"
     if not meta_path.exists():
         raise FileNotFoundError(
@@ -260,29 +389,31 @@ def get_loaders(batch_size: int = 256, val_frac: float = 0.1):
         )
     meta = json.loads(meta_path.read_text())
 
-    all_states, all_slots, all_gimmicks = [], [], []
-    for i in range(meta["num_shards"]):
-        shard = torch.load(CACHE_DIR / f"shard_{i:04d}.pt", weights_only=True)
-        all_states.append(shard["states"])
-        all_slots.append(shard["slots"])
-        all_gimmicks.append(shard["gimmicks"])
+    all_paths = [CACHE_DIR / f"shard_{i:04d}.pt" for i in range(meta["num_shards"])]
+    n_val_shards = max(1, round(len(all_paths) * val_frac))
+    train_paths = all_paths[:-n_val_shards]
+    val_paths   = all_paths[-n_val_shards:]
 
-    states = torch.cat(all_states)
-    slots = torch.cat(all_slots)
-    gimmicks = torch.cat(all_gimmicks)
+    # Val: load into RAM (only a few shards)
+    val_states, val_slots, val_gimmicks = [], [], []
+    for path in val_paths:
+        shard = torch.load(path, weights_only=True)
+        val_states.append(shard["states"])
+        val_slots.append(shard["slots"])
+        val_gimmicks.append(shard["gimmicks"])
+    val_ds = _PokemonDataset(
+        torch.cat(val_states), torch.cat(val_slots), torch.cat(val_gimmicks)
+    )
 
-    perm = torch.randperm(len(slots))
-    states, slots, gimmicks = states[perm], slots[perm], gimmicks[perm]
+    train_ds = _ShardedIterableDataset(train_paths)
 
-    n_val = max(1, int(len(slots) * val_frac))
-    n_train = len(slots) - n_val
-
-    train_ds = _PokemonDataset(states[:n_train], slots[:n_train], gimmicks[:n_train])
-    val_ds   = _PokemonDataset(states[n_train:], slots[n_train:], gimmicks[n_train:])
-
-    kwargs = dict(num_workers=0, pin_memory=torch.cuda.is_available())
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True,  **kwargs)
-    val_loader   = DataLoader(val_ds,   batch_size=batch_size, shuffle=False, **kwargs)
+    # num_workers=0: single process, so only one shard ever loads at a time.
+    # The threading prefetch in _ShardedIterableDataset overlaps IO with GPU compute.
+    # Multiple workers would stagger their reloads and cause simultaneous IO bursts.
+    kwargs = dict(pin_memory=torch.cuda.is_available())
+    train_loader = DataLoader(train_ds, batch_size=batch_size, num_workers=0, **kwargs)
+    val_loader   = DataLoader(val_ds,   batch_size=batch_size, shuffle=False,
+                              num_workers=2, persistent_workers=True, **kwargs)
 
     return train_loader, val_loader
 
@@ -313,4 +444,8 @@ def evaluate(model: torch.nn.Module, val_loader: DataLoader, device: torch.devic
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    build_cache(force="--force" in sys.argv)
+    _limit = 0
+    for _arg in sys.argv:
+        if _arg.startswith("--limit="):
+            _limit = int(_arg.split("=", 1)[1])
+    build_cache(force="--force" in sys.argv, limit=_limit)

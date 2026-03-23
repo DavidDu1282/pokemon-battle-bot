@@ -12,8 +12,13 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 
-def _normalize(s: str) -> str:
+def _normalize(s) -> str:
+    if not s:
+        return ""
     return s.lower().replace("-", "").replace(" ", "")
+
+
+NUM_SLOTS = 9  # 4 moves + 5 switches; must match pokemon_prepare.py
 
 
 def _get_action_options(state_dict: dict, perspective: str):
@@ -26,6 +31,9 @@ def _get_action_options(state_dict: dict, perspective: str):
             moves = poke.get("moves", [])
         else:
             bench_species.append(species)
+    # Lead selection: no active pokemon yet (all 6 in bench). State is malformed — skip.
+    if len(bench_species) > 5:
+        return [], []
     return moves, bench_species
 
 
@@ -35,13 +43,33 @@ def _action_to_slot(action: dict, state_dict: dict, perspective: str) -> int:
     try:
         if action_type == "move":
             target = _normalize(action.get("move", ""))
-            return [_normalize(m) for m in moves].index(target)
+            slot = [_normalize(m) for m in moves].index(target)
         elif action_type in ("switch", "tera"):
             target = _normalize(action.get("species", ""))
-            return [_normalize(s) for s in bench_species].index(target) + 4
+            slot = [_normalize(s) for s in bench_species].index(target) + 4
+        else:
+            return -1
     except (ValueError, IndexError):
-        pass
-    return -1
+        return -1
+    return slot if slot < NUM_SLOTS else -1
+
+
+def _shuffle_moves(state_dict: dict) -> None:
+    """Shuffle move lists in-place for all pokemon in both perspectives.
+
+    Randomizing move order removes position bias (slot 0 overrepresented due to
+    consistent Python set hash ordering). Both _action_to_slot and the feature
+    extractor receive the same shuffled list, so slot label and input tensor stay aligned.
+    """
+    import random
+    for side_key in ("p1_state", "p2_state"):
+        side = state_dict.get(side_key) or {}
+        for poke in side.get("team", {}).values():
+            moves = poke.get("moves")
+            if moves is not None:
+                padded = list(moves) + [""] * (4 - len(moves))
+                random.shuffle(padded)
+                poke["moves"] = padded
 
 
 def parse_doc_batch(doc_logs: list) -> tuple:
@@ -53,7 +81,7 @@ def parse_doc_batch(doc_logs: list) -> tuple:
     from data_processing.log_parser.parser import parse_replay_to_perspective_datasets
 
     pairs = []
-    skips = {"parse_error": 0, "to_dict_error": 0, "slot_not_found": 0}
+    skips = {"parse_error": 0, "to_dict_error": 0, "lead_selection": 0, "slot_not_found": 0}
     examples = {}
 
     for log in doc_logs:
@@ -75,6 +103,11 @@ def parse_doc_batch(doc_logs: list) -> tuple:
                         examples["to_dict_error"] = f"{type(e).__name__}: {e}"
                     continue
 
+                _shuffle_moves(state_dict)
+                moves, bench = _get_action_options(state_dict, perspective)
+                if not moves and not bench:
+                    skips["lead_selection"] += 1
+                    continue
                 slot = _action_to_slot(action_dict, state_dict, perspective)
                 if slot < 0:
                     skips["slot_not_found"] += 1

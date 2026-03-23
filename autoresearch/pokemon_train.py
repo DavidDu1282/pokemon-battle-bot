@@ -16,6 +16,7 @@ os.environ["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
 import gc
 import math
 import time
+from pathlib import Path
 
 import torch
 import torch.nn as nn
@@ -75,7 +76,7 @@ BATCH_SIZE   = 512
 LR           = 3e-4
 WEIGHT_DECAY = 0.01
 WARMUP_FRAC  = 0.05    # fraction of time budget for linear LR warmup
-WARMDOWN_FRAC = 0.4    # fraction for cosine cooldown
+WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.1   # final LR as fraction of peak
 
 # ---------------------------------------------------------------------------
@@ -89,7 +90,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 autocast_ctx = torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16)
 
 train_loader, val_loader = get_loaders(batch_size=BATCH_SIZE)
-print(f"Train: {len(train_loader.dataset):,} | Val: {len(val_loader.dataset):,} samples")
+print(f"Val: {len(val_loader.dataset):,} samples")
 
 model = PokemonBC(D_MODEL, N_HEAD, N_LAYERS, DIM_FF, DROPOUT).to(device)
 model = torch.compile(model, dynamic=False)
@@ -127,9 +128,10 @@ total_training_time = 0.0
 step = 0
 smooth_loss = 0.0
 train_iter = iter(train_loader)
+last_checkpoint_time = 0.0
+CHECKPOINT_INTERVAL = 180  # log every 3 minutes
 
 while True:
-    torch.cuda.synchronize()
     t0 = time.time()
 
     try:
@@ -138,9 +140,9 @@ while True:
         train_iter = iter(train_loader)
         states, slots, gimmicks = next(train_iter)
 
-    states   = states.to(device)
-    slots    = slots.to(device)
-    gimmicks = gimmicks.to(device)
+    states   = states.to(device, non_blocking=True)
+    slots    = slots.to(device, non_blocking=True)
+    gimmicks = gimmicks.to(device, non_blocking=True)
 
     progress = min(total_training_time / TIME_BUDGET, 1.0)
     lr = get_lr(progress)
@@ -182,6 +184,10 @@ while True:
         end="", flush=True,
     )
 
+    if total_training_time - last_checkpoint_time >= CHECKPOINT_INTERVAL:
+        last_checkpoint_time = total_training_time
+        print(f"\n[checkpoint] t={total_training_time:.0f}s | loss: {debiased:.4f} | slot_acc: {slot_acc:.3f}")
+
     if step == 0:
         gc.collect()
         gc.freeze()
@@ -207,3 +213,19 @@ print(f"total_seconds:    {t_end - t_start:.1f}")
 print(f"peak_vram_mb:     {peak_vram_mb:.1f}")
 print(f"num_steps:        {step}")
 print(f"num_params_M:     {num_params / 1e6:.2f}")
+
+ckpt_dir = Path("/app/checkpoints/bc")
+ckpt_dir.mkdir(parents=True, exist_ok=True)
+ckpt_path = ckpt_dir / f"bc_{int(t_end)}_valloss{val_loss:.4f}.pt"
+torch.save({
+    "model_state_dict": model.state_dict(),
+    "val_loss": val_loss,
+    "num_steps": step,
+    "hyperparams": {
+        "n_layers": N_LAYERS, "n_head": N_HEAD, "dim_ff": DIM_FF,
+        "dropout": DROPOUT, "batch_size": BATCH_SIZE, "lr": LR,
+        "d_model": D_MODEL, "seq_len": SEQ_LEN,
+        "num_slots": NUM_SLOTS, "num_gimmicks": NUM_GIMMICKS,
+    },
+}, ckpt_path)
+print(f"checkpoint:       {ckpt_path}")
