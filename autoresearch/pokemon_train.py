@@ -71,10 +71,10 @@ class PokemonBC(nn.Module):
 N_LAYERS     = 6
 N_HEAD       = 8
 DIM_FF       = 1024
-DROPOUT      = 0.4
+DROPOUT      = 0.5
 BATCH_SIZE   = 512
 LR           = 3e-4
-WEIGHT_DECAY = 0.01
+WEIGHT_DECAY = 0.1
 WARMUP_FRAC  = 0.05    # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.1   # final LR as fraction of peak
