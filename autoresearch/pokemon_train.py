@@ -71,7 +71,7 @@ class PokemonBC(nn.Module):
 N_LAYERS     = 6
 N_HEAD       = 8
 DIM_FF       = 1024
-DROPOUT      = 0.1
+DROPOUT      = 0.4
 BATCH_SIZE   = 512
 LR           = 3e-4
 WEIGHT_DECAY = 0.01
@@ -152,8 +152,8 @@ while True:
     optimizer.zero_grad(set_to_none=True)
     with autocast_ctx:
         slot_logits, gimmick_logits = model(states)
-        loss = (F.cross_entropy(slot_logits, slots)
-                + F.cross_entropy(gimmick_logits, gimmicks))
+        loss = (F.cross_entropy(slot_logits, slots, label_smoothing=0.1)
+                + F.cross_entropy(gimmick_logits, gimmicks, label_smoothing=0.1))
     loss.backward()
     torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     optimizer.step()
