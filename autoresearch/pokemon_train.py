@@ -152,8 +152,8 @@ while True:
     optimizer.zero_grad(set_to_none=True)
     with autocast_ctx:
         slot_logits, gimmick_logits = model(states)
-        loss = (F.cross_entropy(slot_logits, slots, label_smoothing=0.1)
-                + F.cross_entropy(gimmick_logits, gimmicks, label_smoothing=0.1))
+        loss = (F.cross_entropy(slot_logits, slots, label_smoothing=0.2)
+                + F.cross_entropy(gimmick_logits, gimmicks, label_smoothing=0.2))
     loss.backward()
     torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     optimizer.step()
