@@ -76,7 +76,7 @@ BATCH_SIZE   = 512
 LR           = 1e-3
 WEIGHT_DECAY = 0.2
 WARMUP_FRAC  = 0.05    # fraction of time budget for linear LR warmup
-WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
+WARMDOWN_FRAC = 0.6    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
 
 # ---------------------------------------------------------------------------
