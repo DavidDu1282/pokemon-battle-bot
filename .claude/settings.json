@@ -6,6 +6,9 @@
       "Bash(python autoresearch/pokemon_prepare.py)",
       "Bash(docker-compose run --rm pokemon-bot python -c \"import poke_env; print\\(poke_env.__version__\\)\")",
       "Bash(docker-compose build pokemon-bot)",
+      "Bash(docker-compose run --rm pokemon-bot python autoresearch/pokemon_train.py*)",
+      "Bash(grep*autoresearch/run.log*)",
+      "Bash(tail*autoresearch/run.log*)",
       "Bash(grep -E \"\\\\.\\(pt|pth\\)$|^checkpoints/|^artifacts/|^data/parsed_replays/|^data/bc_cache/|^data/bc_training/|data/vocab\\\\.pkl|^pokemon_ai\\\\.egg-info/|^\\\\.cursor/\")",
       "Bash(git *)"
     ]
