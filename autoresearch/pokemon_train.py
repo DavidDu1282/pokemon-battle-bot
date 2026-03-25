@@ -57,12 +57,10 @@ class PokemonBC(nn.Module):
         self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
         self.gimmick_head = nn.Linear(d_model, NUM_GIMMICKS)
 
-    USE_MEAN_POOL = True  # if True: mean over all tokens; if False: use token 0 (p1_active)
-
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
         x = self.encoder(x)
-        cls = x.mean(dim=1) if self.USE_MEAN_POOL else x[:, 0, :]
+        cls = x[:, 0, :]   # index 0 = p1_active token, used as CLS
         return self.slot_head(cls), self.gimmick_head(cls)
 
 
@@ -70,7 +68,7 @@ class PokemonBC(nn.Module):
 # Hyperparameters — edit freely
 # ---------------------------------------------------------------------------
 
-N_LAYERS     = 10
+N_LAYERS     = 6
 N_HEAD       = 8
 DIM_FF       = 1024
 DROPOUT      = 0.5
