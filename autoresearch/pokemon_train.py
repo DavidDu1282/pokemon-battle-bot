@@ -73,10 +73,10 @@ N_HEAD       = 8
 DIM_FF       = 1024
 DROPOUT      = 0.4
 BATCH_SIZE   = 512
-LR           = 2e-3
+LR           = 1.5e-3
 WEIGHT_DECAY = 0.4
 LABEL_SMOOTHING = 0.1
-WARMUP_FRAC  = 0.05    # fraction of time budget for linear LR warmup
+WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
 
