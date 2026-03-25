@@ -68,10 +68,10 @@ class PokemonBC(nn.Module):
 # Hyperparameters — edit freely
 # ---------------------------------------------------------------------------
 
-N_LAYERS     = 10
+N_LAYERS     = 12
 N_HEAD       = 8
 DIM_FF       = 1024
-DROPOUT      = 0.45
+DROPOUT      = 0.4
 BATCH_SIZE   = 512
 LR           = 1e-3
 WEIGHT_DECAY = 0.4
