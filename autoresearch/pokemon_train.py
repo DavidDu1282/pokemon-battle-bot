@@ -76,6 +76,7 @@ BATCH_SIZE   = 512
 LR           = 1.5e-3
 WEIGHT_DECAY = 0.4
 LABEL_SMOOTHING = 0.1
+GRAD_CLIP    = 0.5     # gradient norm clip
 WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
@@ -156,7 +157,7 @@ while True:
         loss = (F.cross_entropy(slot_logits, slots, label_smoothing=LABEL_SMOOTHING)
                 + F.cross_entropy(gimmick_logits, gimmicks, label_smoothing=LABEL_SMOOTHING))
     loss.backward()
-    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
     optimizer.step()
 
     loss_f = loss.item()
