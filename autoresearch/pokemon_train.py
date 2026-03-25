@@ -68,13 +68,14 @@ class PokemonBC(nn.Module):
 # Hyperparameters — edit freely
 # ---------------------------------------------------------------------------
 
-N_LAYERS     = 12
+N_LAYERS     = 10
 N_HEAD       = 8
 DIM_FF       = 1024
 DROPOUT      = 0.4
 BATCH_SIZE   = 512
 LR           = 1e-3
 WEIGHT_DECAY = 0.4
+LABEL_SMOOTHING = 0.1
 WARMUP_FRAC  = 0.05    # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
@@ -152,8 +153,8 @@ while True:
     optimizer.zero_grad(set_to_none=True)
     with autocast_ctx:
         slot_logits, gimmick_logits = model(states)
-        loss = (F.cross_entropy(slot_logits, slots, label_smoothing=0.2)
-                + F.cross_entropy(gimmick_logits, gimmicks, label_smoothing=0.2))
+        loss = (F.cross_entropy(slot_logits, slots, label_smoothing=LABEL_SMOOTHING)
+                + F.cross_entropy(gimmick_logits, gimmicks, label_smoothing=LABEL_SMOOTHING))
     loss.backward()
     torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     optimizer.step()
