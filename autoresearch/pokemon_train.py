@@ -78,7 +78,7 @@ WEIGHT_DECAY = 0.4
 LABEL_SMOOTHING = 0.1
 GRAD_CLIP    = 1.0     # gradient norm clip
 WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
-WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
+WARMDOWN_FRAC = 0.4    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
 
 # ---------------------------------------------------------------------------
@@ -148,10 +148,8 @@ while True:
 
     progress = min(total_training_time / TIME_BUDGET, 1.0)
     lr = get_lr(progress)
-    wd = WEIGHT_DECAY * (1.0 - progress)
     for g in optimizer.param_groups:
         g["lr"] = lr
-        g["weight_decay"] = wd
 
     optimizer.zero_grad(set_to_none=True)
     with autocast_ctx:
