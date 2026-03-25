@@ -70,7 +70,7 @@ class PokemonBC(nn.Module):
 
 N_LAYERS     = 10
 N_HEAD       = 8
-DIM_FF       = 2048
+DIM_FF       = 1024
 DROPOUT      = 0.5
 BATCH_SIZE   = 512
 LR           = 1.5e-3
@@ -100,8 +100,9 @@ model = torch.compile(model, dynamic=False)
 num_params = sum(p.numel() for p in model.parameters())
 print(f"Parameters: {num_params:,}")
 
+ADAM_BETA1 = 0.95
 optimizer = torch.optim.AdamW(
-    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(0.9, 0.95),
+    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(ADAM_BETA1, 0.95),
 )
 
 
