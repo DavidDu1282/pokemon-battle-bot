@@ -57,10 +57,12 @@ class PokemonBC(nn.Module):
         self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
         self.gimmick_head = nn.Linear(d_model, NUM_GIMMICKS)
 
+    USE_MEAN_POOL = True  # if True: mean over all tokens; if False: use token 0 (p1_active)
+
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
         x = self.encoder(x)
-        cls = x[:, 0, :]   # index 0 = p1_active token, used as CLS
+        cls = x.mean(dim=1) if self.USE_MEAN_POOL else x[:, 0, :]
         return self.slot_head(cls), self.gimmick_head(cls)
 
 
@@ -100,9 +102,8 @@ model = torch.compile(model, dynamic=False)
 num_params = sum(p.numel() for p in model.parameters())
 print(f"Parameters: {num_params:,}")
 
-ADAM_BETA1 = 0.95
 optimizer = torch.optim.AdamW(
-    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(ADAM_BETA1, 0.95),
+    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(0.9, 0.95),
 )
 
 
