@@ -1,17 +1,4 @@
 {
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python .claude/hooks/no-chained-commands.py"
-          }
-        ]
-      }
-    ]
-  },
   "permissions": {
     "allow": [
       "Bash(source .venv-win/Scripts/activate)",
@@ -24,7 +11,21 @@
       "Bash(tail*autoresearch/run.log*)",
       "Bash(grep -E \"\\\\.\\(pt|pth\\)$|^checkpoints/|^artifacts/|^data/parsed_replays/|^data/bc_cache/|^data/bc_training/|data/vocab\\\\.pkl|^pokemon_ai\\\\.egg-info/|^\\\\.cursor/\")",
       "Bash(git *)",
-      "Bash(git commit -m \"$\\(cat <<*)"
+      "Bash(git commit -m \"$\\(cat <<*)",
+      "Bash(git commit:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .claude/hooks/no-chained-commands.py"
+          }
+        ]
+      }
     ]
   }
 }
