@@ -59,7 +59,6 @@ class PokemonBC(nn.Module):
 
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
-        x = F.layer_norm(x, (x.size(-1),))  # normalize input features
         x = self.encoder(x)
         cls = x[:, 0, :]   # index 0 = p1_active token, used as CLS
         return self.slot_head(cls), self.gimmick_head(cls)
@@ -71,7 +70,7 @@ class PokemonBC(nn.Module):
 
 N_LAYERS     = 10
 N_HEAD       = 8
-DIM_FF       = 1024
+DIM_FF       = 512
 DROPOUT      = 0.5
 BATCH_SIZE   = 512
 LR           = 1.5e-3
