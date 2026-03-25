@@ -68,7 +68,7 @@ class PokemonBC(nn.Module):
 # Hyperparameters — edit freely
 # ---------------------------------------------------------------------------
 
-N_LAYERS     = 6
+N_LAYERS     = 10
 N_HEAD       = 8
 DIM_FF       = 1024
 DROPOUT      = 0.5
@@ -148,8 +148,10 @@ while True:
 
     progress = min(total_training_time / TIME_BUDGET, 1.0)
     lr = get_lr(progress)
+    wd = WEIGHT_DECAY * (1.0 - progress)
     for g in optimizer.param_groups:
         g["lr"] = lr
+        g["weight_decay"] = wd
 
     optimizer.zero_grad(set_to_none=True)
     with autocast_ctx:
