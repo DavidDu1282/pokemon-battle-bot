@@ -51,7 +51,7 @@ class PokemonBC(nn.Module):
         super().__init__()
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=d_model, nhead=n_head, dim_feedforward=dim_ff,
-            dropout=dropout, batch_first=True, norm_first=False,
+            dropout=dropout, batch_first=True, norm_first=True,
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
         self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
@@ -75,7 +75,7 @@ DROPOUT      = 0.5
 BATCH_SIZE   = 512
 LR           = 1.5e-3
 WEIGHT_DECAY = 0.4
-LABEL_SMOOTHING = 0.1
+LABEL_SMOOTHING = 0.05
 GRAD_CLIP    = 1.0     # gradient norm clip
 WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
