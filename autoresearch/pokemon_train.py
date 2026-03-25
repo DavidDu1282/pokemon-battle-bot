@@ -54,9 +54,7 @@ class PokemonBC(nn.Module):
             dropout=dropout, batch_first=True, norm_first=True,
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
-        head_hidden = d_model // 2
-        self.slot_head    = nn.Sequential(
-            nn.Linear(d_model, head_hidden), nn.GELU(), nn.Linear(head_hidden, NUM_SLOTS))
+        self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
         self.gimmick_head = nn.Linear(d_model, NUM_GIMMICKS)
 
     def forward(self, x: torch.Tensor):
@@ -71,7 +69,7 @@ class PokemonBC(nn.Module):
 # ---------------------------------------------------------------------------
 
 N_LAYERS     = 10
-N_HEAD       = 8
+N_HEAD       = 4
 DIM_FF       = 1024
 DROPOUT      = 0.5
 BATCH_SIZE   = 512
