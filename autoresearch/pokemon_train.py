@@ -26,6 +26,7 @@ from pokemon_prepare import (
     TIME_BUDGET, NUM_SLOTS, NUM_GIMMICKS, D_MODEL, SEQ_LEN,
     get_loaders, evaluate,
 )
+USE_POS_EMBED = True  # add learnable position embeddings
 
 # ---------------------------------------------------------------------------
 # Model
@@ -49,6 +50,7 @@ class PokemonBC(nn.Module):
     def __init__(self, d_model: int, n_head: int, n_layers: int, dim_ff: int,
                  dropout: float = 0.1):
         super().__init__()
+        self.pos_embed = nn.Embedding(SEQ_LEN, d_model) if USE_POS_EMBED else None
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=d_model, nhead=n_head, dim_feedforward=dim_ff,
             dropout=dropout, batch_first=True, norm_first=True,
@@ -59,6 +61,9 @@ class PokemonBC(nn.Module):
 
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
+        if self.pos_embed is not None:
+            positions = torch.arange(x.size(1), device=x.device)
+            x = x + self.pos_embed(positions)
         x = self.encoder(x)
         cls = x[:, 0, :]   # index 0 = p1_active token, used as CLS
         return self.slot_head(cls), self.gimmick_head(cls)
@@ -78,7 +83,7 @@ WEIGHT_DECAY = 0.4
 LABEL_SMOOTHING = 0.1
 GRAD_CLIP    = 1.0     # gradient norm clip
 WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
-WARMDOWN_FRAC = 0.4    # fraction for cosine cooldown
+WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
 
 # ---------------------------------------------------------------------------
