@@ -75,7 +75,7 @@ DROPOUT      = 0.5
 BATCH_SIZE   = 512
 LR           = 1.5e-3
 WEIGHT_DECAY = 0.4
-LABEL_SMOOTHING = 0.05
+LABEL_SMOOTHING = 0.1
 GRAD_CLIP    = 1.0     # gradient norm clip
 WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
@@ -101,7 +101,7 @@ num_params = sum(p.numel() for p in model.parameters())
 print(f"Parameters: {num_params:,}")
 
 optimizer = torch.optim.AdamW(
-    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(0.9, 0.95),
+    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(0.9, 0.999),
 )
 
 
