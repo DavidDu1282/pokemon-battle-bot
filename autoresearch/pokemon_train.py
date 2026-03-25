@@ -22,11 +22,28 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+import copy
 from pokemon_prepare import (
     TIME_BUDGET, NUM_SLOTS, NUM_GIMMICKS, D_MODEL, SEQ_LEN,
     get_loaders, evaluate,
 )
-USE_POS_EMBED = True  # add learnable position embeddings
+
+DROP_PATH_RATE = 0.15  # stochastic depth: max layer-drop probability (linearly increases with depth)
+
+
+class StochasticEncoder(nn.Module):
+    """TransformerEncoder with stochastic depth (layer drop)."""
+    def __init__(self, encoder_layer, n_layers, drop_path_rate):
+        super().__init__()
+        self.layers = nn.ModuleList([copy.deepcopy(encoder_layer) for _ in range(n_layers)])
+        self.drop_rates = [i * drop_path_rate / max(n_layers - 1, 1) for i in range(n_layers)]
+
+    def forward(self, x):
+        for layer, p in zip(self.layers, self.drop_rates):
+            if self.training and p > 0 and torch.rand(1).item() < p:
+                continue
+            x = layer(x)
+        return x
 
 # ---------------------------------------------------------------------------
 # Model
@@ -50,20 +67,16 @@ class PokemonBC(nn.Module):
     def __init__(self, d_model: int, n_head: int, n_layers: int, dim_ff: int,
                  dropout: float = 0.1):
         super().__init__()
-        self.pos_embed = nn.Embedding(SEQ_LEN, d_model) if USE_POS_EMBED else None
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=d_model, nhead=n_head, dim_feedforward=dim_ff,
             dropout=dropout, batch_first=True, norm_first=True,
         )
-        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
+        self.encoder = StochasticEncoder(encoder_layer, n_layers, DROP_PATH_RATE)
         self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
         self.gimmick_head = nn.Linear(d_model, NUM_GIMMICKS)
 
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
-        if self.pos_embed is not None:
-            positions = torch.arange(x.size(1), device=x.device)
-            x = x + self.pos_embed(positions)
         x = self.encoder(x)
         cls = x[:, 0, :]   # index 0 = p1_active token, used as CLS
         return self.slot_head(cls), self.gimmick_head(cls)
