@@ -71,7 +71,7 @@ class PokemonBC(nn.Module):
 N_LAYERS     = 10
 N_HEAD       = 8
 DIM_FF       = 1024
-DROPOUT      = 0.5
+DROPOUT      = 0.55
 BATCH_SIZE   = 512
 LR           = 1.5e-3
 WEIGHT_DECAY = 0.4
