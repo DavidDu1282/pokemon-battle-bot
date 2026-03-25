@@ -22,28 +22,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-import copy
 from pokemon_prepare import (
     TIME_BUDGET, NUM_SLOTS, NUM_GIMMICKS, D_MODEL, SEQ_LEN,
     get_loaders, evaluate,
 )
-
-DROP_PATH_RATE = 0.15  # stochastic depth: max layer-drop probability (linearly increases with depth)
-
-
-class StochasticEncoder(nn.Module):
-    """TransformerEncoder with stochastic depth (layer drop)."""
-    def __init__(self, encoder_layer, n_layers, drop_path_rate):
-        super().__init__()
-        self.layers = nn.ModuleList([copy.deepcopy(encoder_layer) for _ in range(n_layers)])
-        self.drop_rates = [i * drop_path_rate / max(n_layers - 1, 1) for i in range(n_layers)]
-
-    def forward(self, x):
-        for layer, p in zip(self.layers, self.drop_rates):
-            if self.training and p > 0 and torch.rand(1).item() < p:
-                continue
-            x = layer(x)
-        return x
 
 # ---------------------------------------------------------------------------
 # Model
@@ -71,7 +53,7 @@ class PokemonBC(nn.Module):
             d_model=d_model, nhead=n_head, dim_feedforward=dim_ff,
             dropout=dropout, batch_first=True, norm_first=True,
         )
-        self.encoder = StochasticEncoder(encoder_layer, n_layers, DROP_PATH_RATE)
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
         self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
         self.gimmick_head = nn.Linear(d_model, NUM_GIMMICKS)
 
@@ -86,7 +68,7 @@ class PokemonBC(nn.Module):
 # Hyperparameters — edit freely
 # ---------------------------------------------------------------------------
 
-N_LAYERS     = 10
+N_LAYERS     = 8
 N_HEAD       = 8
 DIM_FF       = 1024
 DROPOUT      = 0.5
