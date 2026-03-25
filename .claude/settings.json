@@ -23,7 +23,8 @@
       "Bash(grep*autoresearch/run.log*)",
       "Bash(tail*autoresearch/run.log*)",
       "Bash(grep -E \"\\\\.\\(pt|pth\\)$|^checkpoints/|^artifacts/|^data/parsed_replays/|^data/bc_cache/|^data/bc_training/|data/vocab\\\\.pkl|^pokemon_ai\\\\.egg-info/|^\\\\.cursor/\")",
-      "Bash(git *)"
+      "Bash(git *)",
+      "Bash(git commit -m \"$\\(cat <<*)"
     ]
   }
 }
