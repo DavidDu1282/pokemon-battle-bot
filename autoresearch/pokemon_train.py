@@ -101,7 +101,7 @@ num_params = sum(p.numel() for p in model.parameters())
 print(f"Parameters: {num_params:,}")
 
 optimizer = torch.optim.AdamW(
-    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(0.9, 0.999),
+    model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY, betas=(0.9, 0.95),
 )
 
 
