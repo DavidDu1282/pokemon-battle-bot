@@ -60,7 +60,7 @@ class PokemonBC(nn.Module):
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
         x = self.encoder(x)
-        cls = x[:, 0, :]   # index 0 = p1_active token, used as CLS
+        cls = (x[:, 0, :] + x[:, 15, :]) / 2  # avg p1_active + request tokens
         return self.slot_head(cls), self.gimmick_head(cls)
 
 
