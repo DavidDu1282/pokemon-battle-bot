@@ -54,13 +54,17 @@ class PokemonBC(nn.Module):
             dropout=dropout, batch_first=True, norm_first=True,
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
+        self.pool_query = nn.Parameter(torch.zeros(d_model))
         self.slot_head    = nn.Linear(d_model, NUM_SLOTS)
         self.gimmick_head = nn.Linear(d_model, NUM_GIMMICKS)
 
     def forward(self, x: torch.Tensor):
         # x: [B, SEQ_LEN, D_MODEL]
         x = self.encoder(x)
-        cls = (x[:, 0, :] + x[:, 6, :] + x[:, 13, :] + x[:, 14, :] + x[:, 15, :]) / 5  # +p2_side
+        ctx = x[:, [0, 6, 13, 14, 15], :]  # [B, 5, D]
+        scores = (ctx * self.pool_query).sum(-1, keepdim=True) / (ctx.size(-1) ** 0.5)  # [B, 5, 1]
+        weights = F.softmax(scores, dim=1)
+        cls = (weights * ctx).sum(1)  # [B, D]
         return self.slot_head(cls), self.gimmick_head(cls)
 
 
