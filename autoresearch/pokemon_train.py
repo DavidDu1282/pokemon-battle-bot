@@ -62,9 +62,15 @@ class PokemonBC(nn.Module):
         # x: [B, SEQ_LEN, D_MODEL]
         x = self.encoder(x)
         ctx = x[:, [0, 6, 13, 14, 15], :]  # [B, 5, D]
-        scores = (ctx * self.pool_query).sum(-1, keepdim=True) / (ctx.size(-1) ** 0.5)  # [B, 5, 1]
-        weights = F.softmax(scores, dim=1)
-        cls = (weights * ctx).sum(1)  # [B, D]
+        D = ctx.size(-1)
+        # Hop 1: static learned query
+        scores1 = (ctx * self.pool_query).sum(-1, keepdim=True) / (D ** 0.5)  # [B, 5, 1]
+        w1 = F.softmax(scores1, dim=1)
+        mid = (w1 * ctx).sum(1)  # [B, D]
+        # Hop 2: use mid as data-dependent query for sharper refinement
+        scores2 = (ctx * mid.unsqueeze(1)).sum(-1, keepdim=True) / (D ** 0.5)  # [B, 5, 1]
+        w2 = F.softmax(scores2, dim=1)
+        cls = (w2 * ctx).sum(1)  # [B, D]
         return self.slot_head(cls), self.gimmick_head(cls)
 
 
@@ -80,7 +86,7 @@ BATCH_SIZE   = 512
 LR           = 1.5e-3
 WEIGHT_DECAY = 0.4
 LABEL_SMOOTHING = 0.1
-GRAD_CLIP    = 1.0     # gradient norm clip
+GRAD_CLIP    = 2.0     # gradient norm clip
 WARMUP_FRAC  = 0.0     # fraction of time budget for linear LR warmup
 WARMDOWN_FRAC = 0.5    # fraction for cosine cooldown
 FINAL_LR_FRAC = 0.0   # final LR as fraction of peak
