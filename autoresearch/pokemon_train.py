@@ -182,17 +182,11 @@ while True:
 
     slot_acc = (slot_logits.argmax(1) == slots).float().mean().item()
     remaining = max(0, TIME_BUDGET - total_training_time)
-    pct_done = 100 * progress
-    print(
-        f"\rstep {step:05d} ({pct_done:.1f}%) | "
-        f"loss: {debiased:.4f} | slot_acc: {slot_acc:.3f} | "
-        f"lr: {lr:.2e} | dt: {dt*1000:.0f}ms | remaining: {remaining:.0f}s    ",
-        end="", flush=True,
-    )
 
     if total_training_time - last_checkpoint_time >= CHECKPOINT_INTERVAL:
         last_checkpoint_time = total_training_time
-        print(f"\n[checkpoint] t={total_training_time:.0f}s | loss: {debiased:.4f} | slot_acc: {slot_acc:.3f}")
+        pct_done = 100 * progress
+        print(f"[checkpoint] t={total_training_time:.0f}s ({pct_done:.0f}%) | loss: {debiased:.4f} | slot_acc: {slot_acc:.3f} | remaining: {remaining:.0f}s")
 
     if step == 0:
         gc.collect()
